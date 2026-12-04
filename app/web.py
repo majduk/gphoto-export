@@ -8,7 +8,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -111,7 +111,7 @@ def require_auth(request: Request, creds: HTTPBasicCredentials | None = Depends(
 
 def flash(request: Request, msg: str, level: str = "ok") -> RedirectResponse:
     resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie("flash", f"{level}|{msg}", max_age=30, httponly=True, samesite="lax")
+    resp.set_cookie("flash", quote(f"{level}|{msg}", safe=""), max_age=30, httponly=True, samesite="lax")
     return resp
 
 
@@ -164,7 +164,8 @@ def healthz() -> dict:
 def index(request: Request):
     data = _status_payload()
     fl = request.cookies.get("flash")
-    flash_msg = fl.split("|", 1) if fl and "|" in fl else None
+    fl_decoded = unquote(fl) if fl else None
+    flash_msg = fl_decoded.split("|", 1) if fl_decoded and "|" in fl_decoded else None
     resp = templates.TemplateResponse(request, "index.html", {"d": data, "flash": flash_msg})
     if fl:
         resp.delete_cookie("flash")

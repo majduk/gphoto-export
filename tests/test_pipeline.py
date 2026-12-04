@@ -187,3 +187,13 @@ def test_parse_exif_date():
     assert parse_exif_date("2024:07:03 11:46:40+02:00", tz) == expected
     assert parse_exif_date("2024:07:03 09:46:40", tz, is_utc=True) == expected
     assert parse_exif_date("2024:07:03 11:46:40.123+02:00", tz) == expected
+
+
+def test_flash_cookie_non_ascii():
+    from urllib.parse import unquote
+    from app.web import flash
+
+    resp = flash(None, "Zapisano client_secret.json. Teraz połącz konto Google.", "ok")
+    header = dict((k.decode(), v.decode()) for k, v in resp.raw_headers)["set-cookie"]
+    raw_val = header.split("flash=", 1)[1].split(";", 1)[0]
+    assert unquote(raw_val) == "ok|Zapisano client_secret.json. Teraz połącz konto Google."
