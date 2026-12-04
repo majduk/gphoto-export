@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - storage.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service-ingress.yaml
+# The Secret is created by hand (see README) so the password never lands in git.
+images:
+  - name: ghcr.io/OWNER/gphoto-export
+    newName: ghcr.io/majduk/gphoto-export
+    newTag: latest

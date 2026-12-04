@@ -1,0 +1,62 @@
+# --- config + SQLite: iSCSI LUN on the DS214j (SQLite must not live on NFS) ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gphoto-config
+  namespace: gphoto-export
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: iscsi
+  resources:
+    requests:
+      storage: 1Gi
+---
+# --- staging for Takeout ZIP parts (10 GB parts + deferred files + headroom) ---
+# Kept off the Raspberry Pi SD cards: too small and they would wear out.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gphoto-staging
+  namespace: gphoto-export
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: iscsi
+  resources:
+    requests:
+      storage: 30Gi
+---
+# --- the photo library: existing share /volume1/GooglePhotos on the DS214j via NFS ---
+# Static PV (not the dynamic "nfs" StorageClass, which would create a randomly named share).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: gphoto-photos
+spec:
+  capacity:
+    storage: 500Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=3
+    - hard
+    - noatime
+  nfs:
+    server: 192.168.2.207
+    path: /volume1/GooglePhotos
+  claimRef:
+    namespace: gphoto-export
+    name: gphoto-photos
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gphoto-photos
+  namespace: gphoto-export
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: gphoto-photos
+  resources:
+    requests:
+      storage: 500Gi

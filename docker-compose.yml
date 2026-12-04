@@ -1,0 +1,22 @@
+# Synology Container Manager -> Projekt -> Utwórz -> wskaż folder z tym plikiem.
+# Przed uruchomieniem utwórz katalogi (File Station lub SSH):
+#   /volume1/docker/gphoto-export/config
+#   /volume1/docker/gphoto-export/staging
+#   /volume1/GooglePhotos            (udział na zdjęcia; Library i Albums powstaną automatycznie)
+services:
+  gphoto-export:
+    build: .
+    image: gphoto-export:latest
+    container_name: gphoto-export
+    restart: unless-stopped
+    # UID:GID użytkownika DSM, który ma prawa do udziałów (SSH: `id nazwa_uzytkownika`).
+    user: "1026:100"
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    volumes:
+      - /volume1/docker/gphoto-export/config:/config
+      - /volume1/docker/gphoto-export/staging:/data/staging
+      # Library i Albums MUSZĄ być w tym samym montowaniu, inaczej hardlinki nie zadziałają.
+      - /volume1/GooglePhotos:/photos

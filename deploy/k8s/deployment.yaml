@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gphoto-export
+  namespace: gphoto-export
+  labels:
+    app: gphoto-export
+spec:
+  replicas: 1                # single writer: SQLite + RWO volumes
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gphoto-export
+  template:
+    metadata:
+      labels:
+        app: gphoto-export
+    spec:
+      affinity:
+        nodeAffinity:        # rpi2 has 8 GB RAM, the other nodes 2 GB
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [rpi2]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1026       # UID of the DSM user owning /volume1/GooglePhotos
+        runAsGroup: 100       # "users" on DSM
+        fsGroup: 100          # makes the iSCSI volumes writable
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: gphoto-export
+          image: ghcr.io/OWNER/gphoto-export:latest   # replaced by kustomization.yaml
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: gphoto-export
+            - secretRef:
+                name: gphoto-export
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: staging
+              mountPath: /data/staging
+            - name: photos
+              mountPath: /photos
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: gphoto-config
+        - name: staging
+          persistentVolumeClaim:
+            claimName: gphoto-staging
+        - name: photos
+          persistentVolumeClaim:
+            claimName: gphoto-photos

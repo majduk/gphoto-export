@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gphoto-export
+  namespace: gphoto-export
+data:
+  TZ: Europe/Warsaw
+  PORT: "8080"
+  CONFIG_DIR: /config
+  STAGING_DIR: /data/staging
+  LIBRARY_DIR: /photos/Library
+  ALBUMS_DIR: /photos/Albums
+  LIBRARY_LAYOUT: "{year}/{month}"
+  ALBUM_LINK_MODE: hardlink
+  WRITE_JSON_SIDECARS: "false"
+  DRIVE_FOLDER_NAME: Takeout
+  DELETE_FROM_DRIVE: "false"
+  POLL_INTERVAL_MINUTES: "360"
+  EXPORT_STABLE_HOURS: "6"
+  # Desktop-app OAuth client: after consent copy the localhost URL and paste it in the panel.
+  OAUTH_REDIRECT_URI: http://localhost:8080/oauth/callback
+  PANEL_USER: admin

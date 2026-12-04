@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gphoto-export</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --fg:#1f2328; --muted:#6b7280; --ok:#15803d; --err:#b91c1c; --warn:#b45309; --acc:#1a73e8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111418; --card:#1b1f24; --fg:#e6e8eb; --muted:#9aa4af; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:16px 24px; display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:18px; margin:0; }
+  header .v { color:var(--muted); font-size:12px; }
+  main { max-width:1100px; margin:0 auto; padding:0 16px 40px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+  .card { background:var(--card); border-radius:12px; padding:16px 18px; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .wide { grid-column:1/-1; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .muted { color:var(--muted); }
+  .ok { color:var(--ok); } .err { color:var(--err); } .warn { color:var(--warn); }
+  .flash { grid-column:1/-1; padding:10px 14px; border-radius:8px; }
+  .flash.ok { background:#dcfce7; color:#14532d; } .flash.err { background:#fee2e2; color:#7f1d1d; }
+  button, .btn { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; text-decoration:none; display:inline-block; }
+  button.sec { background:transparent; color:var(--acc); border:1px solid var(--acc); }
+  button.danger { background:var(--err); }
+  input[type=text], input[type=url] { width:100%; padding:8px; border-radius:8px; border:1px solid #9995; background:transparent; color:inherit; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid #8882; }
+  .stat { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .stat div { background:#8881; border-radius:8px; padding:8px; }
+  .stat b { display:block; font-size:18px; }
+  .bar { height:8px; background:#8883; border-radius:4px; overflow:hidden; margin-top:6px; }
+  .bar > i { display:block; height:100%; background:var(--acc); width:0; transition:width .4s; }
+  pre.log { max-height:340px; overflow:auto; font:12px/1.45 ui-monospace, Consolas, monospace; margin:0; white-space:pre-wrap; }
+  ol { padding-left:20px; } li { margin-bottom:6px; }
+  form.inline { display:inline; }
+  code { background:#8882; padding:1px 4px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📷 gphoto-export</h1><span class="v">v{{ d.version }} · Zdjęcia Google → Synology</span>
+</header>
+<main>
+{% if flash %}<div class="flash {{ flash[0] }}">{{ flash[1] }}</div>{% endif %}
+{% if not d.settings.panel_protected %}<div class="flash err">Panel nie jest chroniony hasłem – ustaw zmienną <code>PANEL_PASSWORD</code>.</div>{% endif %}
+{% if not d.exiftool %}<div class="flash err">Brak exiftool – metadane nie będą zapisywane w plikach.</div>{% endif %}
+{% if d.takeout_stale %}<div class="flash err">Od ponad 75 dni nie pojawił się nowy eksport Takeout. Sprawdź, czy cykliczny eksport jest aktywny (wygasa po roku).</div>{% endif %}
+
+<section class="card">
+  <h2>1. Konto Google</h2>
+  {% if not d.has_client_secret %}
+    <p>Wgraj plik <code>client_secret.json</code> (OAuth client typu <b>Desktop app</b>) z Google Cloud Console.</p>
+    <form method="post" action="/client-secret" enctype="multipart/form-data">
+      <input type="file" name="file" accept=".json" required> <button>Wgraj</button>
+    </form>
+  {% elif not d.connected %}
+    <ol>
+      <li><a class="btn" href="/auth/start" target="_blank" rel="noopener">Zaloguj w Google</a></li>
+      <li>Po zgodzie przeglądarka przejdzie na <code>{{ d.settings.redirect_uri }}</code> – jeśli strona się nie otworzy, to normalne. <b>Skopiuj cały adres z paska przeglądarki</b> i wklej poniżej:</li>
+    </ol>
+    <form method="post" action="/auth/paste">
+      <input type="text" name="url" placeholder="http://localhost:8080/oauth/callback?state=...&code=..." required>
+      <p><button>Zakończ logowanie</button></p>
+    </form>
+  {% else %}
+    <p class="ok">● Połączono z Google Drive</p>
+    <form class="inline" method="post" action="/auth/disconnect"><button class="sec">Odłącz konto</button></form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>2. Synchronizacja</h2>
+  <p>Status: <b id="activity">{{ d.activity }}</b></p>
+  <div class="bar"><i id="bar"></i></div>
+  <p class="muted" id="times"></p>
+  {% if d.last_error %}<p class="err">Ostatni błąd: {{ d.last_error }}</p>{% endif %}
+  <form class="inline" method="post" action="/sync/run"><button>Synchronizuj teraz</button></form>
+  <form class="inline" method="post" action="/sync/stop"><button class="sec">Zatrzymaj</button></form>
+  {% if d.errors %}<form class="inline" method="post" action="/parts/retry"><button class="danger">Ponów błędne ({{ d.errors|length }})</button></form>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Biblioteka</h2>
+  <div class="stat" id="stats">
+    <div><b>{{ d.stats.media }}</b>plików</div>
+    <div><b>{{ "%.1f"|format(d.stats.media_bytes / 1073741824) }} GB</b>rozmiar</div>
+    <div><b>{{ d.stats.albums }}</b>albumów</div>
+    <div><b>{{ d.stats.without_json }}</b>bez JSON</div>
+    <div><b>{{ d.stats.deferred }}</b>odroczonych</div>
+    <div><b>{{ d.stats.parts_pending }}</b>części w kolejce</div>
+  </div>
+  <p class="muted">Biblioteka: <code>{{ d.settings.library_dir }}</code><br>Albumy: <code>{{ d.settings.albums_dir }}</code> ({{ d.settings.album_link_mode }})<br>
+  Folder na Drive: <code>{{ d.settings.drive_folder_name }}</code> · co {{ d.settings.poll_interval_minutes }} min · usuwanie z Drive: {{ "tak" if d.settings.delete_from_drive else "nie" }}</p>
+</section>
+
+<section class="card wide">
+  <h2>Eksporty Takeout</h2>
+  {% if d.exports %}
+  <table>
+    <tr><th>Eksport</th><th>Części</th><th>Status</th><th>Zakończono</th></tr>
+    {% for e in d.exports %}
+    <tr><td>{{ e.set_id }}</td><td>{{ e.parts_done }}/{{ e.parts }}</td>
+        <td class="{{ 'ok' if e.status=='done' else 'err' if e.status=='error' else '' }}">{{ e.status }}</td>
+        <td class="ts" data-ts="{{ e.completed_at or '' }}"></td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+    <p class="muted">Brak eksportów na Drive. Zaplanuj w <a href="https://takeout.google.com/" target="_blank" rel="noopener">Google Takeout</a>: tylko „Zdjęcia Google”, cel „Dodaj do Dysku”, częstotliwość „co 2 miesiące przez rok”, typ <b>.zip</b>.</p>
+  {% endif %}
+  {% for p in d.errors %}<p class="err">{{ p.name }}: {{ p.error }}</p>{% endfor %}
+</section>
+
+<section class="card wide">
+  <h2>Dziennik</h2>
+  <pre class="log" id="log"></pre>
+</section>
+</main>
+
+<script>
+const fmt = ts => ts ? new Date(ts * 1000).toLocaleString('pl-PL') : '–';
+document.querySelectorAll('.ts').forEach(el => el.textContent = fmt(parseFloat(el.dataset.ts)));
+function render(d) {
+  document.getElementById('activity').textContent = d.activity + (d.running ? ' …' : '');
+  const bar = document.getElementById('bar');
+  if (d.progress && d.progress[1]) bar.style.width = (100 * d.progress[0] / d.progress[1]).toFixed(1) + '%';
+  else bar.style.width = d.running ? '100%' : '0';
+  document.getElementById('times').textContent =
+    'Ostatnia synchronizacja: ' + fmt(d.last_cycle_end) + ' · następna: ' + fmt(d.next_run_at);
+  const log = document.getElementById('log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
+  log.textContent = d.logs.map(l => `${new Date(l.ts*1000).toLocaleTimeString('pl-PL')} ${l.level.padEnd(7)} ${l.msg}`).join('\n');
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+async function poll() {
+  try { const r = await fetch('/api/status', {credentials: 'same-origin'}); if (r.ok) render(await r.json()); } catch (e) {}
+}
+poll(); setInterval(poll, 4000);
+</script>
+</body>
+</html>

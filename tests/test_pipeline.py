@@ -1,0 +1,153 @@
+import json
+import os
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.config import Settings
+from app.db import Database
+from app.importer import Importer
+from app.metadata import PhotoMeta, build_assignments, meta_from_json, parse_exif_date
+from app.takeout import TakeoutProcessor
+
+ROOT = "Takeout/Google Photos"
+TS = 1_720_000_000  # 2024-07-03
+
+
+def sidecar(title, ts=TS, **extra):
+    d = {"title": title, "photoTakenTime": {"timestamp": str(ts)}, "url": "https://photos.google.com/x"}
+    d.update(extra)
+    return json.dumps(d)
+
+
+def make_zip(path: Path, files: dict[str, bytes | str]) -> Path:
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, content in files.items():
+            zf.writestr(name, content)
+    return path
+
+
+@pytest.fixture
+def env(tmp_path):
+    s = Settings(
+        config_dir=tmp_path / "config",
+        staging_dir=tmp_path / "staging",
+        library_dir=tmp_path / "photos" / "Library",
+        albums_dir=tmp_path / "photos" / "Albums",
+        album_link_mode="hardlink",
+        timezone="Europe/Warsaw",
+    )
+    s.ensure_dirs()
+    db = Database(s.db_path)
+    imp = Importer(s, db, exiftool=None)
+    return s, db, TakeoutProcessor(s, db, imp)
+
+
+def test_full_flow_with_cross_part_sidecar_and_dedup(env, tmp_path):
+    s, db, proc = env
+    set_id = "takeout-20240801T000000Z"
+    # part 1: photo in year folder + same photo in album; video whose JSON is in part 2
+    p1 = make_zip(tmp_path / "p1.zip", {
+        f"{ROOT}/Photos from 2024/IMG_1.jpg": b"jpeg-1",
+        f"{ROOT}/Photos from 2024/IMG_1.jpg.supplemental-metadata.json": sidecar("IMG_1.jpg"),
+        f"{ROOT}/Wakacje 2024/IMG_1.jpg": b"jpeg-1",
+        f"{ROOT}/Wakacje 2024/IMG_1.jpg.supplemental-metadata.json": sidecar("IMG_1.jpg"),
+        f"{ROOT}/Wakacje 2024/metadata.json": json.dumps({"title": "Wakacje 2024", "access": "protected"}),
+        f"{ROOT}/Photos from 2024/VID_2.mp4": b"mp4-2",
+        f"{ROOT}/Photos from 2023/no_json.png": b"png-3",
+    })
+    p2 = make_zip(tmp_path / "p2.zip", {
+        f"{ROOT}/Photos from 2024/VID_2.mp4.json": sidecar("VID_2.mp4", ts=TS + 3600),
+    })
+
+    c1 = proc.process_part(set_id, p1)
+    assert c1["imported"] == 1           # IMG_1 from the year folder
+    assert c1["skipped"] == 1            # same IMG_1 in the album -> only a hardlink
+    assert c1["deferred"] == 2           # VID_2 (JSON in part 2) + no_json
+    c2 = proc.process_part(set_id, p2)
+    assert c2["imported"] == 0
+    f = proc.finalize_set(set_id)
+    assert f["imported"] == 2 and f["without_json"] == 1 and f["errors"] == 0
+
+    assert db.scalar("SELECT COUNT(*) FROM media") == 3
+    lib = s.library_dir
+    img = lib / "2024" / "07" / "IMG_1.jpg"
+    assert img.read_bytes() == b"jpeg-1"
+    assert int(img.stat().st_mtime) == TS
+    assert (lib / "2024" / "07" / "VID_2.mp4").exists()
+    assert (lib / "2023" / "01" / "no_json.png").exists()  # date from "Photos from 2023"
+
+    link = s.albums_dir / "Wakacje 2024" / "IMG_1.jpg"
+    assert link.exists()
+    if os.name != "nt":
+        assert link.stat().st_ino == img.stat().st_ino   # hardlink, not a copy
+
+    assert db.scalar("SELECT COUNT(*) FROM deferred") == 0
+    assert db.scalar("SELECT COUNT(*) FROM set_json") == 0
+
+    # next (full) export: everything known -> nothing extracted, nothing new
+    set2 = "takeout-20241001T000000Z"
+    p3 = make_zip(tmp_path / "p3.zip", {
+        f"{ROOT}/Photos from 2024/IMG_1.jpg": b"jpeg-1",
+        f"{ROOT}/Photos from 2024/IMG_1.jpg.supplemental-metadata.json": sidecar("IMG_1.jpg"),
+        f"{ROOT}/Photos from 2024/VID_2.mp4": b"mp4-2",
+        f"{ROOT}/Photos from 2024/VID_2.mp4.json": sidecar("VID_2.mp4", ts=TS + 3600),
+        f"{ROOT}/Photos from 2024/NEW.jpg": b"jpeg-new",
+        f"{ROOT}/Photos from 2024/NEW.jpg.json": sidecar("NEW.jpg"),
+    })
+    c3 = proc.process_part(set2, p3)
+    assert c3["skipped"] == 2 and c3["imported"] == 1 and c3["deferred"] == 0
+    assert db.scalar("SELECT COUNT(*) FROM media") == 4
+
+
+def test_name_collision_different_content(env, tmp_path):
+    s, db, proc = env
+    p = make_zip(tmp_path / "p.zip", {
+        f"{ROOT}/Photos from 2024/IMG.jpg": b"a",
+        f"{ROOT}/Photos from 2024/IMG.jpg.json": sidecar("IMG.jpg"),
+        f"{ROOT}/Photos from 2024/IMG(1).jpg": b"b",
+        f"{ROOT}/Photos from 2024/IMG.jpg(1).json": sidecar("IMG.jpg"),
+    })
+    proc.process_part("takeout-20240101T000000Z", p)
+    d = s.library_dir / "2024" / "07"
+    assert sorted(x.name for x in d.iterdir()) == ["IMG(1).jpg", "IMG.jpg"]
+
+
+def test_meta_from_json():
+    m = meta_from_json({
+        "photoTakenTime": {"timestamp": "100"},
+        "geoData": {"latitude": 0.0, "longitude": 0.0},
+        "geoDataExif": {"latitude": 52.2, "longitude": 21.0, "altitude": 100.0},
+        "description": " opis ", "people": [{"name": "Ala"}], "favorited": True,
+    })
+    assert m.taken_ts == 100 and m.lat == 52.2 and m.description == "opis" and m.people == ["Ala"] and m.favorited
+
+
+def test_build_assignments_only_fills_missing():
+    tz = ZoneInfo("Europe/Warsaw")
+    meta = PhotoMeta(taken_ts=TS, lat=-33.9, lon=18.4, description="a\nb", favorited=True)
+    a, extra = build_assignments(Path("x.jpg"), meta, {}, tz)
+    assert "-DateTimeOriginal=2024:07:03 11:46:40" in a
+    assert "-OffsetTimeOriginal=+02:00" in a
+    assert "-GPSLatitudeRef=S" in a
+    assert "-XMP-dc:Description=a&#10;b" in a
+    assert "-XMP-xmp:Rating=5" in a
+    existing = {"DateTimeOriginal": "2020:01:01 10:00:00", "GPSLatitude": 1.0, "GPSLongitude": 2.0, "Rating": 3}
+    a2, _ = build_assignments(Path("x.jpg"), meta, existing, tz)
+    assert not any(x.startswith(("-DateTimeOriginal", "-GPS", "-XMP-xmp:Rating")) for x in a2)
+
+    v, extra = build_assignments(Path("x.mp4"), meta, {}, tz)
+    assert "-QuickTime:CreateDate=2024:07:03 09:46:40+00:00" in v
+    assert extra == ["-api", "QuickTimeUTC=1"]
+
+
+def test_parse_exif_date():
+    tz = ZoneInfo("Europe/Warsaw")
+    expected = int(datetime(2024, 7, 3, 11, 46, 40, tzinfo=tz).timestamp())
+    assert parse_exif_date("2024:07:03 11:46:40", tz) == expected
+    assert parse_exif_date("2024:07:03 11:46:40+02:00", tz) == expected
+    assert parse_exif_date("2024:07:03 09:46:40", tz, is_utc=True) == expected
+    assert parse_exif_date("2024:07:03 11:46:40.123+02:00", tz) == expected
