@@ -40,7 +40,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   mountOptions:
-    - vers=3.0
+    - vers=2.1        # DS214j/DSM default max protocol is SMB2 (vers=3.0 -> "Dialect not supported")
     - uid=1026        # must match runAsUser in deployment.yaml
     - gid=100
     - dir_mode=0775
