@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from .config import Settings
 from .db import Database
 from .matcher import Sidecar, split_ext
-from .metadata import ExifTool, apply_metadata, existing_taken_ts, meta_from_json, set_mtime
+from .metadata import ExifTool, add_keywords, apply_metadata, existing_taken_ts, meta_from_json, set_mtime
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +103,8 @@ class Importer:
         if meta.taken_ts is None and taken:
             meta.taken_ts = taken
 
-        apply_metadata(self.et, src, meta, tags, self.tz)
+        album_kw = [self._album_tag(album)] if album and self.s.album_link_mode == "tag" else None
+        apply_metadata(self.et, src, meta, tags, self.tz, keywords=album_kw)
 
         target_dir = self._target_dir(taken)
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -122,6 +123,8 @@ class Importer:
                 "INSERT OR IGNORE INTO media_alias(size, crc32, name, media_id) VALUES(?,?,?,?)",
                 (size, crc32, orig_name, media_id),
             )
+            if album_kw:
+                c.execute("INSERT OR IGNORE INTO albums(media_id, album) VALUES(?,?)", (media_id, album))
             _move(src, target)
         set_mtime(target, taken)
 
@@ -163,8 +166,21 @@ class Importer:
             (size, crc32, name, media_id),
         )
 
+    def _album_tag(self, album: str) -> str:
+        return f"{self.s.album_tag_prefix}{album}"
+
     def link_album(self, media_id: int, album: str) -> None:
-        if self.s.album_link_mode == "none":
+        mode = self.s.album_link_mode
+        if mode in ("none", "tag"):
+            if self.db.one("SELECT 1 FROM albums WHERE media_id=? AND album=?", (media_id, album)):
+                return
+            if mode == "tag":
+                rel = self.db.scalar("SELECT rel_path FROM media WHERE id=?", (media_id,))
+                path = self.s.library_dir / rel if rel else None
+                if path is None or not path.exists():
+                    log.warning("Brak pliku w bibliotece dla albumu '%s': %s", album, rel)
+                    return
+                add_keywords(self.et, path, [self._album_tag(album)])
             self.db.execute("INSERT OR IGNORE INTO albums(media_id, album) VALUES(?,?)", (media_id, album))
             return
         existing = self.db.one("SELECT link_path FROM albums WHERE media_id=? AND album=?", (media_id, album))
@@ -217,7 +233,7 @@ def _move(src: Path, dst: Path) -> None:
     except OSError as e:
         if e.errno != errno.EXDEV:
             raise
-        tmp = dst.with_name(f".{dst.name}.partial")
-        shutil.copy2(src, tmp)
+        tmp = dst.with_name(f".{dst.name}.partial")  # non-media name: indexers ignore it
+        shutil.copyfile(src, tmp)  # copyfile, not copy2: chmod/xattrs may fail on SMB/NFS
         os.replace(tmp, dst)
         src.unlink(missing_ok=True)

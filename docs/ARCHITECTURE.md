@@ -144,8 +144,14 @@ jako plik obok zdjęcia (`WRITE_JSON_SIDECARS=true`).
 > aplikacja automatycznie przechodzi na kopiowanie (z ostrzeżeniem).
 >
 > Synology Photos traktuje hardlinki jak osobne pliki – jeśli indeksuje zarówno
-> `Library`, jak i `Albums`, zdjęcia pojawią się podwójnie na osi czasu. Zalecenie:
-> indeksować tylko `Library` lub ustawić `ALBUM_LINK_MODE=symlink`/`none`.
+> `Library`, jak i `Albums`, zdjęcia pojawią się podwójnie na osi czasu. Dla Synology Photos
+> służy tryb **`ALBUM_LINK_MODE=tag`**: nazwa albumu trafia do `XMP-dc:Subject` i
+> `IPTC:Keywords`, a w Synology Photos tworzy się z tych tagów albumy warunkowe.
+>
+> Indeksowanie Synology Photos uruchamia się tylko dla zapisów przez SMB/AFP/File Station
+> (nie NFS). Pliki są przygotowywane na stagingu i trafiają do biblioteki jako
+> `.<nazwa>.partial` → `rename`, więc indeksator widzi wyłącznie kompletne pliki.
+> Wdrożenie na k3s: [DEPLOY-K3S.md](DEPLOY-K3S.md).
 
 ## 8. Stan i odporność
 

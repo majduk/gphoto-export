@@ -53,6 +53,9 @@ class App:
     def __init__(self) -> None:
         settings.ensure_dirs()
         _setup_logging()
+        for leftover in settings.library_tmp_dir.iterdir():  # interrupted imports
+            if leftover.is_file():
+                leftover.unlink(missing_ok=True)
         self.db = Database(settings.db_path)
         self.auth = AuthManager(settings)
         self.exiftool = ExifTool() if ExifTool.available() else None

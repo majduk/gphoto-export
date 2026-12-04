@@ -144,6 +144,42 @@ def test_build_assignments_only_fills_missing():
     assert extra == ["-api", "QuickTimeUTC=1"]
 
 
+def test_keywords_people_and_albums():
+    tz = ZoneInfo("Europe/Warsaw")
+    meta = PhotoMeta(taken_ts=TS, people=["Ala"])
+    a, _ = build_assignments(Path("x.jpg"), meta, {"DateTimeOriginal": "2024:07:03 11:46:40"}, tz,
+                             keywords=["Wakacje 2024", "Ala"])
+    assert "-XMP-iptcExt:PersonInImage+=Ala" in a
+    assert a.count("-XMP-dc:Subject+=Ala") == 1
+    assert "-IPTC:Keywords+=Wakacje 2024" in a
+    v, _ = build_assignments(Path("x.mp4"), PhotoMeta(), {}, tz, keywords=["Wakacje"])
+    assert "-XMP-dc:Subject+=Wakacje" in v and not any(x.startswith("-IPTC") for x in v)
+
+
+def test_tag_mode_no_album_dirs(tmp_path):
+    s = Settings(
+        config_dir=tmp_path / "config", staging_dir=tmp_path / "staging",
+        library_dir=tmp_path / "photo" / "GooglePhotos", albums_dir=tmp_path / "photo" / "Albums",
+        album_link_mode="tag", timezone="Europe/Warsaw",
+    )
+    s.ensure_dirs()
+    db = Database(s.db_path)
+    proc = TakeoutProcessor(s, db, Importer(s, db, exiftool=None))
+    p = make_zip(tmp_path / "p.zip", {
+        f"{ROOT}/Photos from 2024/IMG.jpg": b"a",
+        f"{ROOT}/Photos from 2024/IMG.jpg.json": sidecar("IMG.jpg"),
+        f"{ROOT}/Lato/IMG.jpg": b"a",
+        f"{ROOT}/Lato/IMG.jpg.json": sidecar("IMG.jpg"),
+        f"{ROOT}/Lato/metadata.json": json.dumps({"title": "Lato", "access": "protected"}),
+    })
+    proc.process_part("takeout-20240101T000000Z", p)
+    assert not s.albums_dir.exists()
+    assert db.scalar("SELECT album FROM albums") == "Lato"
+    assert db.scalar("SELECT COUNT(*) FROM media") == 1
+    assert s.library_tmp_dir.is_relative_to(s.staging_dir)
+    assert list(s.library_tmp_dir.iterdir()) == []
+
+
 def test_parse_exif_date():
     tz = ZoneInfo("Europe/Warsaw")
     expected = int(datetime(2024, 7, 3, 11, 46, 40, tzinfo=tz).timestamp())

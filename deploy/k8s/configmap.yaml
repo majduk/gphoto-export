@@ -8,10 +8,14 @@ data:
   PORT: "8080"
   CONFIG_DIR: /config
   STAGING_DIR: /data/staging
-  LIBRARY_DIR: /photos/Library
-  ALBUMS_DIR: /photos/Albums
+  # /photos = share "photo" (Synology Photos shared space); Google photos go to their own folder
+  LIBRARY_DIR: /photos/GooglePhotos
+  ALBUMS_DIR: /photos/GooglePhotos-Albums   # unused with ALBUM_LINK_MODE=tag
   LIBRARY_LAYOUT: "{year}/{month}"
-  ALBUM_LINK_MODE: hardlink
+  # tag: Google album names become XMP/IPTC keywords -> Synology Photos tags.
+  # Hardlinks would show every photo twice in Synology Photos.
+  ALBUM_LINK_MODE: tag
+  ALBUM_TAG_PREFIX: ""
   WRITE_JSON_SIDECARS: "false"
   DRIVE_FOLDER_NAME: Takeout
   DELETE_FROM_DRIVE: "false"

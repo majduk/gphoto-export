@@ -85,16 +85,19 @@ Wszystkie opcje są w [.env.example](.env.example). Najważniejsze:
 | `POLL_INTERVAL_MINUTES` | `360` | jak często sprawdzać Drive |
 | `DRIVE_FOLDER_NAME` | `Takeout` | folder z archiwami na Drive (puste = cały Drive) |
 | `DELETE_FROM_DRIVE` | `false` | usuwaj archiwa po imporcie (wymaga ponownego połączenia konta) |
-| `ALBUM_LINK_MODE` | `hardlink` | `hardlink` / `symlink` / `copy` / `none` |
+| `ALBUM_LINK_MODE` | `hardlink` | `hardlink` / `symlink` / `copy` / `tag` / `none` |
+| `ALBUM_TAG_PREFIX` | – | prefiks tagów albumów w trybie `tag` |
 | `LIBRARY_LAYOUT` | `{year}/{month}` | struktura katalogów biblioteki |
 | `EXPORT_STABLE_HOURS` | `6` | po ilu godzinach bez nowych części eksport jest kompletny |
 | `WRITE_JSON_SIDECARS` | `false` | zapisuj oryginalny JSON obok pliku |
 
 ### Synology Photos
 
-Synology Photos traktuje hardlinki jak osobne pliki. Jeśli chcesz przeglądać kopię w Synology Photos,
-indeksuj tylko katalog `Library` (np. ustaw `LIBRARY_DIR` wewnątrz `/photo`, montując wspólny katalog
-nadrzędny), albo ustaw `ALBUM_LINK_MODE=none`. Albumy z Google są i tak zapisane w bazie oraz w XMP.
+- Ustaw `LIBRARY_DIR` wewnątrz udziału `photo` (np. `/photos/GooglePhotos` przy montowaniu `photo` jako `/photos`).
+- Ustaw `ALBUM_LINK_MODE=tag`: albumy Google stają się tagami, z których w Synology Photos
+  tworzysz *albumy warunkowe*. Hardlinki dawałyby każde zdjęcie podwójnie na osi czasu.
+- Zapisuj przez **SMB lub lokalnie**, nie przez NFS – plików zapisanych przez NFS
+  Synology Photos nie zaindeksuje automatycznie.
 
 ## Wynik na dysku
 

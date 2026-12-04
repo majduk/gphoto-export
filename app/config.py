@@ -31,8 +31,11 @@ class Settings:
     library_dir: Path = field(default_factory=lambda: Path(os.environ.get("LIBRARY_DIR", "/photos/Library")))
     albums_dir: Path = field(default_factory=lambda: Path(os.environ.get("ALBUMS_DIR", "/photos/Albums")))
 
-    # hardlink | symlink | copy | none
+    # hardlink | symlink | copy | tag | none
+    #   tag = album names written as XMP/IPTC keywords (best for Synology Photos:
+    #         build "conditional albums" from tags; no duplicate files)
     album_link_mode: str = field(default_factory=lambda: os.environ.get("ALBUM_LINK_MODE", "hardlink").lower())
+    album_tag_prefix: str = field(default_factory=lambda: os.environ.get("ALBUM_TAG_PREFIX", ""))
     # Path pattern inside LIBRARY_DIR. Tokens: {year} {month} {day}
     library_layout: str = field(default_factory=lambda: os.environ.get("LIBRARY_LAYOUT", "{year}/{month}"))
 
@@ -78,8 +81,14 @@ class Settings:
 
     @property
     def library_tmp_dir(self) -> Path:
-        # Same filesystem as the library => atomic os.replace().
-        return self.library_dir / ".gphoto-export-tmp"
+        # Files are extracted and tagged here (local/iSCSI disk), then copied into the
+        # library under a non-media ".partial" name and renamed - so indexers such as
+        # Synology Photos only ever see complete, final files.
+        return self.staging_dir / "work"
+
+    @property
+    def uses_album_dirs(self) -> bool:
+        return self.album_link_mode in {"hardlink", "symlink", "copy"}
 
     @property
     def oauth_scopes(self) -> list[str]:
@@ -90,7 +99,7 @@ class Settings:
     def ensure_dirs(self) -> None:
         for d in (self.config_dir, self.staging_dir, self.library_dir, self.library_tmp_dir):
             d.mkdir(parents=True, exist_ok=True)
-        if self.album_link_mode != "none":
+        if self.uses_album_dirs:
             self.albums_dir.mkdir(parents=True, exist_ok=True)
 
 

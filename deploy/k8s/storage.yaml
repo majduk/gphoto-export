@@ -25,12 +25,14 @@ spec:
     requests:
       storage: 30Gi
 ---
-# --- the photo library: existing share /volume1/GooglePhotos on the DS214j via NFS ---
-# Static PV (not the dynamic "nfs" StorageClass, which would create a randomly named share).
+# --- Synology Photos shared space: share "photo" on the DS214j via SMB ---
+# SMB (not NFS!): DSM triggers Synology Photos indexing only for files written via
+# SMB/AFP/File Station. Files written over NFS would not show up until a manual re-index.
+# Requires csi-driver-smb (see docs/DEPLOY-K3S.md) and Secret "gphoto-smb".
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: gphoto-photos
+  name: gphoto-photo-smb
 spec:
   capacity:
     storage: 500Gi
@@ -38,12 +40,20 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
   mountOptions:
-    - nfsvers=3
-    - hard
-    - noatime
-  nfs:
-    server: 192.168.2.207
-    path: /volume1/GooglePhotos
+    - vers=3.0
+    - uid=1026        # must match runAsUser in deployment.yaml
+    - gid=100
+    - dir_mode=0775
+    - file_mode=0664
+    - noperm
+  csi:
+    driver: smb.csi.k8s.io
+    volumeHandle: diskstation-photo-gphoto-export
+    volumeAttributes:
+      source: //192.168.2.207/photo
+    nodeStageSecretRef:
+      name: gphoto-smb
+      namespace: gphoto-export
   claimRef:
     namespace: gphoto-export
     name: gphoto-photos
@@ -56,7 +66,7 @@ metadata:
 spec:
   accessModes: [ReadWriteMany]
   storageClassName: ""
-  volumeName: gphoto-photos
+  volumeName: gphoto-photo-smb
   resources:
     requests:
       storage: 500Gi

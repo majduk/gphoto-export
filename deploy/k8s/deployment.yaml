@@ -28,7 +28,7 @@ spec:
                     values: [rpi2]
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1026       # UID of the DSM user owning /volume1/GooglePhotos
+        runAsUser: 1026       # must match uid= in the SMB PV mountOptions
         runAsGroup: 100       # "users" on DSM
         fsGroup: 100          # makes the iSCSI volumes writable
         fsGroupChangePolicy: OnRootMismatch

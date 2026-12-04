@@ -241,7 +241,24 @@ def _esc(v: str) -> str:
     return html.escape(v.replace("\r", ""), quote=True).replace("\n", "&#10;")
 
 
-def build_assignments(path: Path, meta: PhotoMeta, tags: dict, tz: ZoneInfo) -> tuple[list[str], list[str]]:
+def keyword_assignments(keywords: list[str], is_video: bool = False) -> list[str]:
+    """Add keywords/tags without duplicating existing ones (XMP-dc:Subject + IPTC:Keywords)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for kw in keywords:
+        kw = kw.strip()
+        if not kw or kw in seen:
+            continue
+        seen.add(kw)
+        k = _esc(kw)
+        out += [f"-XMP-dc:Subject-={k}", f"-XMP-dc:Subject+={k}"]
+        if not is_video:
+            out += [f"-IPTC:Keywords-={k}", f"-IPTC:Keywords+={k}"]
+    return out
+
+
+def build_assignments(path: Path, meta: PhotoMeta, tags: dict, tz: ZoneInfo,
+                      keywords: list[str] | None = None) -> tuple[list[str], list[str]]:
     """Returns (assignments, extra_args). Only fills metadata missing in the file."""
     ext = split_ext(path.name)[1].lower()
     is_video = ext in VIDEO_EXT
@@ -291,8 +308,8 @@ def build_assignments(path: Path, meta: PhotoMeta, tags: dict, tz: ZoneInfo) -> 
 
     for person in meta.people:
         p = _esc(person)
-        a += [f"-XMP-iptcExt:PersonInImage-={p}", f"-XMP-iptcExt:PersonInImage+={p}",
-              f"-XMP-dc:Subject-={p}", f"-XMP-dc:Subject+={p}"]
+        a += [f"-XMP-iptcExt:PersonInImage-={p}", f"-XMP-iptcExt:PersonInImage+={p}"]
+    a += keyword_assignments([*meta.people, *(keywords or [])], is_video)
 
     if meta.favorited and not tags.get("Rating"):
         a.append("-XMP-xmp:Rating=5")
@@ -301,13 +318,21 @@ def build_assignments(path: Path, meta: PhotoMeta, tags: dict, tz: ZoneInfo) -> 
 
 
 def apply_metadata(et: ExifTool | None, path: Path, meta: PhotoMeta, tags: dict, tz: ZoneInfo,
-                   in_place: bool = False) -> bool:
+                   in_place: bool = False, keywords: list[str] | None = None) -> bool:
     if et is None or split_ext(path.name)[1].lower() in UNWRITABLE_EXT:
         return False
-    assignments, extra = build_assignments(path, meta, tags, tz)
+    assignments, extra = build_assignments(path, meta, tags, tz, keywords)
     if not assignments:
         return True
     return et.write(path, assignments, extra, in_place=in_place)
+
+
+def add_keywords(et: ExifTool | None, path: Path, keywords: list[str]) -> bool:
+    """Add keywords to a file already in the library (keeps inode and mtime)."""
+    ext = split_ext(path.name)[1].lower()
+    if et is None or ext in UNWRITABLE_EXT:
+        return False
+    return et.write(path, keyword_assignments(keywords, ext in VIDEO_EXT), ["-P"], in_place=True)
 
 
 # Containers ExifTool cannot write; only the file mtime is set for them.
