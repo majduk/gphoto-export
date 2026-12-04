@@ -58,7 +58,8 @@ kubectl -n kube-system rollout status ds/csi-smb-node
 ## 4. Wdrożenie
 
 ```bash
-git clone https://github.com/majduk/gphoto-export.git && cd gphoto-export/deploy/k8s
+# na węzłach nie ma gita – skopiuj manifesty z komputera: scp -r deploy/k8s rpi1:/tmp/gphoto-k8s
+cd /tmp/gphoto-k8s
 kubectl apply -f namespace.yaml
 kubectl -n gphoto-export create secret generic gphoto-smb \
   --from-literal=username=gphoto-export --from-literal=password='HASŁO_UŻYTKOWNIKA_DSM'
