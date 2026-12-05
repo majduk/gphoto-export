@@ -30,6 +30,12 @@ class Settings:
     staging_dir: Path = field(default_factory=lambda: Path(os.environ.get("STAGING_DIR", "/data/staging")))
     library_dir: Path = field(default_factory=lambda: Path(os.environ.get("LIBRARY_DIR", "/photos/Library")))
     albums_dir: Path = field(default_factory=lambda: Path(os.environ.get("ALBUMS_DIR", "/photos/Albums")))
+    # Optional local folder where manually downloaded takeout-*.zip files can be dropped.
+    inbox_dir: Path | None = field(
+        default_factory=lambda: Path(v) if (v := os.environ.get("INBOX_DIR", "").strip()) else None
+    )
+    delete_from_inbox: bool = field(default_factory=lambda: _bool("DELETE_FROM_INBOX", True))
+    inbox_settle_seconds: int = field(default_factory=lambda: _int("INBOX_SETTLE_SECONDS", 30))
 
     # hardlink | symlink | copy | tag | none
     #   tag = album names written as XMP/IPTC keywords (best for Synology Photos:
@@ -58,6 +64,7 @@ class Settings:
     panel_user: str = field(default_factory=lambda: os.environ.get("PANEL_USER", "admin"))
     panel_password: str = field(default_factory=lambda: os.environ.get("PANEL_PASSWORD", ""))
     port: int = field(default_factory=lambda: _int("PORT", 8080))
+    default_lang: str = field(default_factory=lambda: os.environ.get("DEFAULT_LANG", "en").lower())
 
     # Localised suffixes Google adds to edited copies.
     edited_suffixes: list[str] = field(
@@ -101,6 +108,8 @@ class Settings:
             d.mkdir(parents=True, exist_ok=True)
         if self.uses_album_dirs:
             self.albums_dir.mkdir(parents=True, exist_ok=True)
+        if self.inbox_dir is not None:
+            self.inbox_dir.mkdir(parents=True, exist_ok=True)
 
 
 settings = Settings()

@@ -125,7 +125,7 @@ class ExifTool:
         try:
             data = json.loads(out) if out.strip() else []
         except json.JSONDecodeError:
-            log.debug("ExifTool: nieczytelne wyjście dla %s: %s", path, err)
+            log.debug("ExifTool: unreadable output for %s: %s", path, err)
             return {}
         if not data:
             return {}
@@ -146,7 +146,7 @@ class ExifTool:
         out, err = self.run(args)
         ok = "1 image files updated" in out or "1 image files unchanged" in out
         if not ok:
-            log.warning("ExifTool nie zapisał metadanych do %s: %s", path.name, (err or out).strip()[:300])
+            log.warning("ExifTool failed to write metadata to %s: %s", path.name, (err or out).strip()[:300])
         return ok
 
     def close(self) -> None:
@@ -168,7 +168,7 @@ def _read_until(stream, marker: str) -> str:
     while True:
         line = stream.readline()
         if not line:
-            raise ExifToolError("Proces ExifTool zakończył się nieoczekiwanie")
+            raise ExifToolError("ExifTool process exited unexpectedly")
         if line.rstrip(b"\r\n") == mb:
             break
         lines.append(line)

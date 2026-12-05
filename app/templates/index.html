@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pl">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,9 +9,13 @@
   @media (prefers-color-scheme: dark) { :root { --bg:#111418; --card:#1b1f24; --fg:#e6e8eb; --muted:#9aa4af; } }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
-  header { padding:16px 24px; display:flex; align-items:center; gap:12px; }
+  header { max-width:1100px; margin:0 auto; padding:16px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  header .title { display:flex; align-items:center; gap:12px; }
   header h1 { font-size:18px; margin:0; }
   header .v { color:var(--muted); font-size:12px; }
+  .langs { display:flex; gap:6px; font-size:12px; }
+  .langs a { padding:3px 8px; border-radius:6px; text-decoration:none; color:var(--muted); border:1px solid #8883; text-transform:uppercase; }
+  .langs a.active { color:#fff; background:var(--acc); border-color:var(--acc); }
   main { max-width:1100px; margin:0 auto; padding:0 16px 40px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
   .card { background:var(--card); border-radius:12px; padding:16px 18px; box-shadow:0 1px 2px rgba(0,0,0,.08); }
   .wide { grid-column:1/-1; }
@@ -39,66 +43,77 @@
 </head>
 <body>
 <header>
-  <h1>📷 gphoto-export</h1><span class="v">v{{ d.version }} · Zdjęcia Google → Synology</span>
+  <div class="title">
+    <h1>📷 gphoto-export</h1><span class="v">v{{ d.version }} · {{ t.subtitle }}</span>
+  </div>
+  <nav class="langs">
+    {% for code in langs %}
+      <a href="/lang/{{ code }}" class="{{ 'active' if code == lang else '' }}">{{ code }}</a>
+    {% endfor %}
+  </nav>
 </header>
 <main>
 {% if flash %}<div class="flash {{ flash[0] }}">{{ flash[1] }}</div>{% endif %}
-{% if not d.settings.panel_protected %}<div class="flash err">Panel nie jest chroniony hasłem – ustaw zmienną <code>PANEL_PASSWORD</code>.</div>{% endif %}
-{% if not d.exiftool %}<div class="flash err">Brak exiftool – metadane nie będą zapisywane w plikach.</div>{% endif %}
-{% if d.takeout_stale %}<div class="flash err">Od ponad 75 dni nie pojawił się nowy eksport Takeout. Sprawdź, czy cykliczny eksport jest aktywny (wygasa po roku).</div>{% endif %}
+{% if not d.settings.panel_protected %}<div class="flash err">{{ t.warn_no_password }} <code>PANEL_PASSWORD</code>.</div>{% endif %}
+{% if not d.exiftool %}<div class="flash err">{{ t.warn_no_exiftool }}</div>{% endif %}
+{% if d.takeout_stale %}<div class="flash err">{{ t.warn_takeout_stale }}</div>{% endif %}
 
 <section class="card">
-  <h2>1. Konto Google</h2>
+  <h2>{{ t.sec_google }}</h2>
   {% if not d.has_client_secret %}
-    <p>Wgraj plik <code>client_secret.json</code> (OAuth client typu <b>Desktop app</b>) z Google Cloud Console.</p>
+    <p>{{ t.upload_secret_hint | safe }}</p>
     <form method="post" action="/client-secret" enctype="multipart/form-data">
-      <input type="file" name="file" accept=".json" required> <button>Wgraj</button>
+      <input type="file" name="file" accept=".json" required> <button>{{ t.btn_upload }}</button>
     </form>
   {% elif not d.connected %}
     <ol>
-      <li><a class="btn" href="/auth/start" target="_blank" rel="noopener">Zaloguj w Google</a></li>
-      <li>Po zgodzie przeglądarka przejdzie na <code>{{ d.settings.redirect_uri }}</code> – jeśli strona się nie otworzy, to normalne. <b>Skopiuj cały adres z paska przeglądarki</b> i wklej poniżej:</li>
+      <li><a class="btn" href="/auth/start" target="_blank" rel="noopener">{{ t.btn_google_login }}</a></li>
+      <li>{{ t.oauth_paste_hint.format(redirect_uri=d.settings.redirect_uri) | safe }}</li>
     </ol>
     <form method="post" action="/auth/paste">
       <input type="text" name="url" placeholder="http://localhost:8080/oauth/callback?state=...&code=..." required>
-      <p><button>Zakończ logowanie</button></p>
+      <p><button>{{ t.btn_finish_login }}</button></p>
     </form>
   {% else %}
-    <p class="ok">● Połączono z Google Drive</p>
-    <form class="inline" method="post" action="/auth/disconnect"><button class="sec">Odłącz konto</button></form>
+    <p class="ok">● {{ t.connected_drive }}</p>
+    <form class="inline" method="post" action="/auth/disconnect"><button class="sec">{{ t.btn_disconnect }}</button></form>
   {% endif %}
 </section>
 
 <section class="card">
-  <h2>2. Synchronizacja</h2>
-  <p>Status: <b id="activity">{{ d.activity }}</b></p>
+  <h2>{{ t.sec_sync }}</h2>
+  <p>{{ t.label_status }} <b id="activity">{{ d.activity }}</b></p>
   <div class="bar"><i id="bar"></i></div>
   <p class="muted" id="times"></p>
-  {% if d.last_error %}<p class="err">Ostatni błąd: {{ d.last_error }}</p>{% endif %}
-  <form class="inline" method="post" action="/sync/run"><button>Synchronizuj teraz</button></form>
-  <form class="inline" method="post" action="/sync/stop"><button class="sec">Zatrzymaj</button></form>
-  {% if d.errors %}<form class="inline" method="post" action="/parts/retry"><button class="danger">Ponów błędne ({{ d.errors|length }})</button></form>{% endif %}
+  {% if d.last_error %}<p class="err">{{ t.label_last_error }} {{ d.last_error }}</p>{% endif %}
+  <form class="inline" method="post" action="/sync/run"><button>{{ t.btn_sync_now }}</button></form>
+  <form class="inline" method="post" action="/sync/stop"><button class="sec">{{ t.btn_stop }}</button></form>
+  {% if d.errors %}<form class="inline" method="post" action="/parts/retry"><button class="danger">{{ t.btn_retry_errors.format(count=d.errors|length) }}</button></form>{% endif %}
 </section>
 
 <section class="card">
-  <h2>Biblioteka</h2>
+  <h2>{{ t.sec_library }}</h2>
   <div class="stat" id="stats">
-    <div><b>{{ d.stats.media }}</b>plików</div>
-    <div><b>{{ "%.1f"|format(d.stats.media_bytes / 1073741824) }} GB</b>rozmiar</div>
-    <div><b>{{ d.stats.albums }}</b>albumów</div>
-    <div><b>{{ d.stats.without_json }}</b>bez JSON</div>
-    <div><b>{{ d.stats.deferred }}</b>odroczonych</div>
-    <div><b>{{ d.stats.parts_pending }}</b>części w kolejce</div>
+    <div><b>{{ d.stats.media }}</b>{{ t.stat_files }}</div>
+    <div><b>{{ "%.1f"|format(d.stats.media_bytes / 1073741824) }} GB</b>{{ t.stat_size }}</div>
+    <div><b>{{ d.stats.albums }}</b>{{ t.stat_albums }}</div>
+    <div><b>{{ d.stats.without_json }}</b>{{ t.stat_without_json }}</div>
+    <div><b>{{ d.stats.deferred }}</b>{{ t.stat_deferred }}</div>
+    <div><b>{{ d.stats.parts_pending }}</b>{{ t.stat_pending_parts }}</div>
   </div>
-  <p class="muted">Biblioteka: <code>{{ d.settings.library_dir }}</code><br>Albumy: <code>{{ d.settings.albums_dir }}</code> ({{ d.settings.album_link_mode }})<br>
-  Folder na Drive: <code>{{ d.settings.drive_folder_name }}</code> · co {{ d.settings.poll_interval_minutes }} min · usuwanie z Drive: {{ "tak" if d.settings.delete_from_drive else "nie" }}</p>
+  <p class="muted">
+    {{ t.meta_library }} <code>{{ d.settings.library_dir }}</code><br>
+    {{ t.meta_albums }} <code>{{ d.settings.albums_dir }}</code> ({{ d.settings.album_link_mode }})<br>
+    {{ t.meta_inbox }} <code>{{ d.settings.inbox_dir or t.disabled }}</code><br>
+    {{ t.meta_drive_folder }} <code>{{ d.settings.drive_folder_name or t.whole_drive }}</code> · {{ t.meta_every.format(mins=d.settings.poll_interval_minutes) }} · {{ t.meta_delete_drive }} {{ t.yes if d.settings.delete_from_drive else t.no }}
+  </p>
 </section>
 
 <section class="card wide">
-  <h2>Eksporty Takeout</h2>
+  <h2>{{ t.sec_exports }}</h2>
   {% if d.exports %}
   <table>
-    <tr><th>Eksport</th><th>Części</th><th>Status</th><th>Zakończono</th></tr>
+    <tr><th>{{ t.col_export }}</th><th>{{ t.col_parts }}</th><th>{{ t.col_status }}</th><th>{{ t.col_completed }}</th></tr>
     {% for e in d.exports %}
     <tr><td>{{ e.set_id }}</td><td>{{ e.parts_done }}/{{ e.parts }}</td>
         <td class="{{ 'ok' if e.status=='done' else 'err' if e.status=='error' else '' }}">{{ e.status }}</td>
@@ -106,19 +121,22 @@
     {% endfor %}
   </table>
   {% else %}
-    <p class="muted">Brak eksportów na Drive. Zaplanuj w <a href="https://takeout.google.com/" target="_blank" rel="noopener">Google Takeout</a>: tylko „Zdjęcia Google”, cel „Dodaj do Dysku”, częstotliwość „co 2 miesiące przez rok”, typ <b>.zip</b>.</p>
+    <p class="muted">{{ t.no_exports_hint | safe }}</p>
   {% endif %}
   {% for p in d.errors %}<p class="err">{{ p.name }}: {{ p.error }}</p>{% endfor %}
 </section>
 
 <section class="card wide">
-  <h2>Dziennik</h2>
+  <h2>{{ t.sec_log }}</h2>
   <pre class="log" id="log"></pre>
 </section>
 </main>
 
 <script>
-const fmt = ts => ts ? new Date(ts * 1000).toLocaleString('pl-PL') : '–';
+const LOCALE = {{ ('pl-PL' if lang == 'pl' else 'en-GB') | tojson }};
+const LAST_LBL = {{ t.last_sync | tojson }};
+const NEXT_LBL = {{ t.next_sync | tojson }};
+const fmt = ts => ts ? new Date(ts * 1000).toLocaleString(LOCALE) : '–';
 document.querySelectorAll('.ts').forEach(el => el.textContent = fmt(parseFloat(el.dataset.ts)));
 function render(d) {
   document.getElementById('activity').textContent = d.activity + (d.running ? ' …' : '');
@@ -126,10 +144,10 @@ function render(d) {
   if (d.progress && d.progress[1]) bar.style.width = (100 * d.progress[0] / d.progress[1]).toFixed(1) + '%';
   else bar.style.width = d.running ? '100%' : '0';
   document.getElementById('times').textContent =
-    'Ostatnia synchronizacja: ' + fmt(d.last_cycle_end) + ' · następna: ' + fmt(d.next_run_at);
+    LAST_LBL + ' ' + fmt(d.last_cycle_end) + ' · ' + NEXT_LBL + ' ' + fmt(d.next_run_at);
   const log = document.getElementById('log');
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
-  log.textContent = d.logs.map(l => `${new Date(l.ts*1000).toLocaleTimeString('pl-PL')} ${l.level.padEnd(7)} ${l.msg}`).join('\n');
+  log.textContent = d.logs.map(l => `${new Date(l.ts*1000).toLocaleTimeString(LOCALE)} ${l.level.padEnd(7)} ${l.msg}`).join('\n');
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 async function poll() {

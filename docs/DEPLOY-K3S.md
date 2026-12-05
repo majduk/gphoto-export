@@ -1,52 +1,43 @@
-# Wdrożenie na klaster k3s (Raspberry Pi) + DS214j z Synology Photos
+# Deploying on k3s (Raspberry Pi) + Synology NAS (Synology Photos)
 
 ```mermaid
 flowchart LR
     GD["Google Drive (Takeout)"] --> POD["Pod gphoto-export (rpi2)"]
     GH["ghcr.io/majduk/gphoto-export"] --> POD
     TS["Tailnet: https://gphoto.&lt;tailnet&gt;.ts.net"] --> POD
-    POD -- "iSCSI: config 1Gi + staging 30Gi" --> NAS["DS214j 192.168.2.207"]
-    POD -- "SMB: udział photo → /photo/GooglePhotos" --> NAS
-    NAS --> SP["Synology Photos (przestrzeń współdzielona)"]
+    POD -- "iSCSI: config 1Gi + staging 30Gi" --> NAS["Synology NAS (DS214j)"]
+    POD -- "SMB: photo share → /photo/GooglePhotos" --> NAS
+    NAS --> SP["Synology Photos / Immich External Library"]
 ```
 
-| Element | Rozwiązanie |
+| Component | Solution |
 |---|---|
-| Obraz | GitHub Actions → `ghcr.io/majduk/gphoto-export` (amd64 + arm64) |
-| Config / SQLite | PVC `iscsi` 1 Gi (synology-csi) |
-| Staging ZIP + obróbka plików | PVC `iscsi` 30 Gi – nie na kartach SD |
-| Biblioteka | udział `photo` przez **SMB** (csi-driver-smb), folder `GooglePhotos/RRRR/MM` |
-| Albumy Google | tagi XMP/IPTC → tagi w Synology Photos (`ALBUM_LINK_MODE=tag`) |
-| Panel | Ingress `tailscale` → `https://gphoto.<tailnet>.ts.net` |
-| Węzeł | preferowany `rpi2` (8 GB RAM) |
+| Image | GitHub Actions → `ghcr.io/majduk/gphoto-export` (`amd64` + `arm64`) |
+| Config / SQLite | PVC `iscsi` 1 Gi (`synology-csi`) – SQLite must not live on NFS/SMB |
+| Staging / work dir | PVC `iscsi` 30 Gi – kept off Raspberry Pi SD cards |
+| Photo library | `photo` share over **SMB** (`csi-driver-smb`), folder `GooglePhotos/YYYY/MM` |
+| Local inbox | `/photos/_takeout_inbox` (for manually downloaded email Takeout ZIPs) |
+| Google albums | XMP/IPTC keywords → Synology Photos tags (`ALBUM_LINK_MODE=tag`) |
+| Web panel | Tailscale Ingress → `https://gphoto.<tailnet>.ts.net` |
+| Scheduling | Preferred on `rpi2` (8 GB RAM) |
 
-## Dlaczego SMB, a nie NFS
+## Why SMB instead of NFS
 
-DSM uruchamia indeksowanie Synology Photos tylko dla plików zapisanych przez SMB, AFP
-lub File Station. **Plików zapisanych przez NFS Synology Photos nie zobaczy**, dopóki
-ręcznie nie uruchomisz ponownego indeksowania. Dlatego udział `photo` montujemy przez SMB.
+DSM only triggers automatic Synology Photos indexing for files written over SMB, AFP, or
+File Station. Files written over NFS do not appear in Synology Photos until a manual re-index.
 
-Dodatkowo aplikacja rozpakowuje i taguje pliki na stagingu (iSCSI), a do biblioteki
-kopiuje je pod nazwą `.<plik>.partial` i dopiero potem zmienia nazwę. Synology Photos
-widzi więc tylko kompletne pliki z gotowymi metadanymi i indeksuje każdy z nich raz.
+Files are extracted and tagged on the iSCSI staging volume, then copied to the SMB share
+under `.<name>.partial` and atomically renamed, so Synology Photos indexes each file once
+with complete metadata.
 
-## 1. DS214j (jednorazowo)
+## 1. Synology DSM setup (one-time)
 
-1. *Panel sterowania → Użytkownik → Utwórz*: użytkownik **`gphoto-export`** z silnym hasłem.
-   Uprawnienia: **Odczyt/zapis tylko do udziału `photo`**, „Brak dostępu” do pozostałych.
-   W *Aplikacje* możesz zabronić wszystkiego oprócz SMB.
-2. *Panel sterowania → Usługi plików → SMB*: SMB włączone. W *Zaawansowane* ustaw
-   maksymalny protokół SMB3 (minimalny SMB2).
+1. *Control Panel → User → Create*: create a dedicated user (e.g. `gphotouser`) with
+   **Read/Write access only to the `photo` share** and *No access* to everything else.
+2. *Control Panel → File Services → SMB*: ensure SMB is enabled. Note that older DSM/DS214j
+   units default to SMB 2.1 (`vers=2.1` in `deploy/k8s/storage.yaml`).
 
-Twoje obecne zdjęcia w `/photo` pozostają nietknięte. Aplikacja zapisuje tylko do
-`/photo/GooglePhotos` i nie sprawdza duplikatów względem istniejących zdjęć.
-
-## 2. Takeout
-
-Jak w [README](../README.md#2-cykliczny-eksport-takeout), rozmiar części: **10 GB**
-(biblioteka ~30 GB → 3 części; staging 30 Gi wystarcza z zapasem).
-
-## 3. Sterownik SMB w klastrze (jednorazowo)
+## 2. Install SMB CSI driver in k3s (one-time)
 
 ```bash
 helm repo add csi-driver-smb https://raw.githubusercontent.com/kubernetes-csi/csi-driver-smb/master/charts
@@ -55,37 +46,32 @@ helm install csi-driver-smb csi-driver-smb/csi-driver-smb --namespace kube-syste
 kubectl -n kube-system rollout status ds/csi-smb-node
 ```
 
-## 4. Wdrożenie
+## 3. Deploy
 
 ```bash
-# na węzłach nie ma gita – skopiuj manifesty z komputera: scp -r deploy/k8s rpi1:/tmp/gphoto-k8s
+# Copy manifests to a cluster node: scp -r deploy/k8s <node>:/tmp/gphoto-k8s
 cd /tmp/gphoto-k8s
 kubectl apply -f namespace.yaml
 kubectl -n gphoto-export create secret generic gphoto-smb \
-  --from-literal=username=gphoto-export --from-literal=password='HASŁO_UŻYTKOWNIKA_DSM'
+  --from-literal=username=gphotouser --from-literal=password='DSM_PASSWORD'
 kubectl -n gphoto-export create secret generic gphoto-export \
   --from-literal=PANEL_PASSWORD="$(openssl rand -base64 18)"
 kubectl apply -k .
 kubectl -n gphoto-export rollout status deploy/gphoto-export
-kubectl -n gphoto-export get ingress    # adres https://gphoto.<tailnet>.ts.net
-kubectl -n gphoto-export get secret gphoto-export -o jsonpath='{.data.PANEL_PASSWORD}' | base64 -d; echo
+kubectl -n gphoto-export get ingress
 ```
 
-Dalej: panel → wgraj `client_secret.json` → *Zaloguj w Google* → wklej adres `http://localhost:8080/...`.
+## 4. Using the local inbox (e.g. initial full export via email)
 
-## 5. Albumy w Synology Photos
+If your Google Drive quota is too small for the initial full Takeout export:
+1. Run Takeout with **Send download link via email** (`.zip`, 10 GB parts).
+2. Copy the downloaded `takeout-*.zip` files to `\\<nas-ip>\photo\_takeout_inbox`.
+3. Click **Sync now** in the panel (or wait for the next cycle). Once all parts finish
+   processing, `gphoto-export` automatically finalizes deferred files and cleans up the inbox.
 
-Każde zdjęcie z albumu Google dostaje tag z nazwą albumu (np. `Wakacje 2024`), a osoby
-oznaczone w Google – tagi z imionami. W Synology Photos:
-*Albumy → Utwórz → Album warunkowy → Tagi → wybierz tag*. Album aktualizuje się sam,
-gdy przybywa zdjęć. Aby odróżnić tagi albumów od innych, ustaw np. `ALBUM_TAG_PREFIX: "Album: "`.
-
-> Synology Photos czyta tagi ze zdjęć (JPEG/HEIC/PNG). W plikach wideo tag jest zapisywany
-> tylko w XMP i może nie być widoczny w Synology Photos.
-
-## 6. Utrzymanie
+## 5. Operations
 
 ```bash
-kubectl -n gphoto-export logs -f deploy/gphoto-export        # dziennik
-kubectl -n gphoto-export rollout restart deploy/gphoto-export # nowa wersja obrazu (:latest)
+kubectl -n gphoto-export logs -f deploy/gphoto-export        # live logs
+kubectl -n gphoto-export rollout restart deploy/gphoto-export # pull latest image
 ```

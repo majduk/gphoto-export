@@ -17,6 +17,10 @@ data:
   ALBUM_LINK_MODE: tag
   ALBUM_TAG_PREFIX: ""
   WRITE_JSON_SIDECARS: "false"
+  # Optional local folder for manually downloaded takeout-*.zip files (e.g. from email links)
+  INBOX_DIR: /photos/_takeout_inbox
+  DELETE_FROM_INBOX: "true"
+  INBOX_SETTLE_SECONDS: "30"
   DRIVE_FOLDER_NAME: Takeout
   DELETE_FROM_DRIVE: "false"
   POLL_INTERVAL_MINUTES: "360"
@@ -24,3 +28,4 @@ data:
   # Desktop-app OAuth client: after consent copy the localhost URL and paste it in the panel.
   OAUTH_REDIRECT_URI: http://localhost:8080/oauth/callback
   PANEL_USER: admin
+  DEFAULT_LANG: en

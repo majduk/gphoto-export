@@ -65,7 +65,7 @@ class TakeoutProcessor:
                 )
             self._index_cache.clear()
             self._album_cache.clear()
-            log.info("%s: zindeksowano %d plików JSON.", zip_path.name, len(rows))
+            log.info("%s: indexed %d JSON files.", zip_path.name, len(rows))
 
             # 2) media files
             media = [i for i in infos if is_media_name(posixpath.basename(i.filename))]
@@ -79,7 +79,7 @@ class TakeoutProcessor:
                     raise
                 except Exception as e:  # keep going, report at the end
                     counters["errors"] += 1
-                    log.exception("Błąd przetwarzania %s: %s", info.filename, e)
+                    log.exception("Failed to process %s: %s", info.filename, e)
         return counters
 
     def _process_entry(self, set_id: str, zf: zipfile.ZipFile, info: zipfile.ZipInfo, counters: dict) -> None:
@@ -137,10 +137,10 @@ class TakeoutProcessor:
                 counters["imported"] += 1
                 if sidecar is None:
                     counters["without_json"] += 1
-                    log.info("Brak pliku JSON dla %s/%s – użyto metadanych z pliku.", r["dir"], r["name"])
+                    log.info("No JSON sidecar for %s/%s – using embedded file metadata.", r["dir"], r["name"])
             except Exception as e:
                 counters["errors"] += 1
-                log.exception("Błąd importu %s: %s", path, e)
+                log.exception("Failed to import %s: %s", path, e)
                 continue
             self.db.execute("DELETE FROM deferred WHERE set_id=? AND dir=? AND name=?", (set_id, r["dir"], r["name"]))
 

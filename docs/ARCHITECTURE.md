@@ -1,187 +1,100 @@
-# gphoto-export – architektura rozwiązania
+# gphoto-export – Architecture
 
-## 1. Cel
+## 1. Goal
 
-Automatyczna, cykliczna kopia biblioteki Zdjęć Google (pliki oryginalne + metadane)
-na lokalny dysk Synology NAS, bez udziału użytkownika po jednorazowej konfiguracji.
+Automated, recurring backup of a Google Photos library (original media + metadata + albums)
+to a local NAS, requiring no user intervention after one-time setup.
 
-## 2. Kluczowe ograniczenie: brak API do całej biblioteki
+## 2. Core constraint: Google Photos API deprecation
 
-Od **31 marca 2025** Google usunęło zakresy `photoslibrary.readonly` / `photoslibrary`
-z Google Photos Library API. Aplikacje firm trzecich widzą wyłącznie zdjęcia, które
-same wgrały, a Picker API wymaga ręcznego wybierania zdjęć w przeglądarce. Dodatkowo
-pliki pobierane przez API miały usuwane dane GPS.
+On **March 31, 2025**, Google removed `photoslibrary.readonly`, `photoslibrary`, and
+`photoslibrary.sharing` from the Google Photos Library API. Third-party apps can only read
+media they uploaded themselves, Picker API requires manual user selection every time, and
+API downloads strip GPS coordinates.
 
-**Jedyna oficjalna, w pełni automatyczna ścieżka pobrania całej biblioteki to
-Google Takeout z cyklicznym eksportem do Google Drive.** Na tym opiera się rozwiązanie:
+**Scheduled Google Takeout exports (to Google Drive, plus optional local inbox for email exports)
+are the only official way to back up a complete library with original files and metadata:**
 
-| Kryterium | Library API | Picker API | **Takeout → Drive (wybrane)** |
+| Criterion | Library API | Picker API | **Takeout → Drive / Inbox (chosen)** |
 |---|---|---|---|
-| Cała biblioteka | ❌ (od 03.2025) | ❌ ręczny wybór | ✅ |
-| Automatyzacja | ❌ | ❌ | ✅ (eksport co 2 mies. przez rok) |
-| Oryginały + GPS | ❌ GPS usuwany | ❌ GPS usuwany | ✅ |
-| Metadane (opis, osoby, ulubione) | częściowo | częściowo | ✅ pliki JSON |
-| Albumy | ✅ | ❌ | ✅ foldery |
+| Whole library | ❌ (since 03.2025) | ❌ manual pick | ✅ |
+| Automation | ❌ | ❌ | ✅ (every 2 months for 1 year) |
+| Originals + GPS | ❌ GPS stripped | ❌ GPS stripped | ✅ |
+| Metadata (description, people, favorites) | partial | partial | ✅ JSON sidecars |
+| Albums | ✅ | ❌ | ✅ folders / tags |
 
-> Takeout nie jest przyrostowy – każdy eksport zawiera **całą** bibliotekę. Aplikacja
-> deduplikuje treść, więc kolejne eksporty dogrywają tylko nowe pliki.
-
-## 3. Widok ogólny
+## 3. High-level overview
 
 ```mermaid
 flowchart LR
-    GP["Zdjęcia Google"] -- "Takeout: eksport co 2 mies." --> GD["Google Drive /Takeout/*.zip"]
-    subgraph NAS["Synology NAS – Container Manager"]
-        subgraph APP["kontener gphoto-export"]
-            WEB["Panel WWW (FastAPI)"]
-            SCH["Harmonogram"]
-            DRV["Drive client (pobieranie z wznawianiem, MD5)"]
-            TKO["Procesor Takeout (ZIP, dopasowanie JSON)"]
-            META["ExifTool (zapis metadanych)"]
-            IMP["Importer (deduplikacja, Library, Albums)"]
+    GP["Google Photos"] -- "Takeout: every 2 months" --> GD["Google Drive /Takeout/*.zip"]
+    EM["Manual email ZIPs"] --> IN["Local Inbox (INBOX_DIR)"]
+    subgraph HOST["Docker / k3s"]
+        subgraph APP["gphoto-export"]
+            WEB["Web UI (FastAPI, EN/PL)"]
+            SCH["Scheduler"]
+            DRV["Drive client (Range resume, MD5)"]
+            TKO["Takeout processor (ZIP, JSON matcher)"]
+            META["ExifTool (metadata writer)"]
+            IMP["Importer (dedup, Library, Albums/Tags)"]
             DB[("SQLite /config/state.db")]
         end
-        LIB["/photos/Library/RRRR/MM"]
-        ALB["/photos/Albums/nazwa (hardlinki)"]
-        SP["Synology Photos (opcjonalnie)"]
     end
     GD -- "Drive API (OAuth)" --> DRV
+    IN --> SCH
     SCH --> DRV --> TKO --> META --> IMP
-    IMP --> LIB
-    IMP --> ALB
-    LIB -.indeksowanie.-> SP
+    IMP --> NAS["NAS: /photos/GooglePhotos/YYYY/MM"]
     WEB --- DB
     IMP --- DB
 ```
 
-## 4. Przepływ synchronizacji
+## 4. Streaming, part-by-part processing
 
-```mermaid
-sequenceDiagram
-    participant S as Harmonogram
-    participant D as Drive API
-    participant P as Procesor
-    participant L as Biblioteka NAS
-    S->>D: lista plików takeout-*.zip
-    D-->>S: części eksportów (id, rozmiar, md5)
-    loop każda nowa część (najstarsze eksporty najpierw)
-        S->>D: pobierz (Range – wznawianie)
-        S->>S: weryfikacja MD5
-        S->>P: przetwórz ZIP
-        P->>P: indeksuj wszystkie *.json części
-        P->>P: dla każdego pliku: czy (rozmiar, CRC32, nazwa) już znane?
-        alt znany
-            P->>L: tylko dopisz album (hardlink)
-        else nowy, JSON znaleziony
-            P->>L: rozpakuj, zapisz metadane, umieść w Library/RRRR/MM
-        else nowy, brak JSON (może być w kolejnej części)
-            P->>P: odłóż do kolejki "deferred"
-        end
-        P->>S: usuń ZIP ze stagingu
-    end
-    S->>P: eksport kompletny (brak nowych części przez N godzin)
-    P->>L: przetwórz "deferred" z pełnym indeksem JSON
-    S->>D: (opcjonalnie) usuń ZIP-y z Drive
-```
+Large libraries are split by Takeout into multiple 2/10/50 GB ZIP parts. Because ZIP files
+have a central directory with per-entry CRC32 and uncompressed size:
 
-### Dlaczego strumieniowo, część po części
+1. Already-imported files are skipped **without extracting**.
+2. New files are extracted one at a time to staging (`work/`), tagged with ExifTool, and
+   moved atomically (`.<name>.partial` → `os.replace`) into the library.
+3. Files whose JSON sidecar is in another ZIP part are held in a `deferred` queue and
+   imported once all parts of the export set are processed.
+4. Peak staging space ≈ 1 ZIP part + deferred files.
 
-Eksport wielkości biblioteki (np. 500 GB) dzielony jest na części 2/10/50 GB. Gdyby
-najpierw pobrać i rozpakować wszystko, NAS potrzebowałby 2× rozmiaru biblioteki
-wolnego miejsca. Format ZIP ma centralny katalog (CRC32 + rozmiar każdego pliku),
-dzięki czemu:
+## 5. JSON sidecar matching (`app/matcher.py`)
 
-1. duplikaty z poprzednich eksportów są pomijane **bez rozpakowywania**,
-2. nowe pliki są wypakowywane pojedynczo, prosto do biblioteki,
-3. szczytowe zużycie miejsca ≈ 1 część ZIP + pliki odroczone.
+Takeout sidecar filenames are inconsistent (`.supplemental-metadata.json`, duplicate indices
+`(1)` moved before `.json`, `-edited` / localized suffixes, Live Photo `.MP4` paired with
+`.HEIC.json`, names truncated at 51 chars).
 
-## 5. Dopasowanie plików JSON (najtrudniejsza część Takeout)
+Instead of guessing filenames, `FolderIndex` parses the `title` field of every JSON in a
+folder and matches in cascade: exact `(title, dup)` → stripped edited suffix → truncated stem
+prefix → same stem with different extension (Live Photo) → truncated JSON filename prefix.
 
-Takeout zapisuje metadane w osobnych plikach JSON, których nazwy są niespójne:
+## 6. Metadata (`app/metadata.py`)
 
-| Plik multimedialny | Plik JSON |
-|---|---|
-| `IMG_1234.jpg` | `IMG_1234.jpg.json` / `IMG_1234.jpg.supplemental-metadata.json` |
-| `IMG_1234(1).jpg` | `IMG_1234.jpg(1).json` / `IMG_1234.jpg.supplemental-metadata(1).json` |
-| `IMG_1234-edited.jpg` | JSON oryginału |
-| `IMG_1234.MP4` (Live Photo) | `IMG_1234.HEIC.json` |
-| bardzo długa nazwa | nazwa JSON obcięta do 51 znaków (`...supplemental-me.json`) |
+Reads `photoTakenTime`, `geoData`/`geoDataExif`, `description`, `people[]`, `favorited`.
+**Existing embedded tags are never overwritten** – only missing fields are populated.
 
-Strategia (moduł `app/matcher.py`): zamiast zgadywać nazwę JSON, aplikacja **czyta
-pole `title`** z każdego JSON w folderze (oryginalna nazwa pliku) i numer duplikatu
-`(n)` z nazwy JSON, a następnie dopasowuje kaskadowo:
-dokładny tytuł → bez sufiksu „-edited/-edytowane” → prefiks obciętej nazwy →
-ten sam rdzeń z innym rozszerzeniem (Live Photo) → prefiks nazwy JSON.
-
-## 6. Metadane
-
-Źródło: `photoTakenTime`, `geoData`/`geoDataExif`, `description`, `people[]`,
-`favorited`. Zasada: **nie nadpisujemy danych już obecnych w pliku** (Takeout zwykle
-zachowuje oryginalny EXIF), uzupełniamy tylko braki.
-
-| Dane | Zdjęcia (JPEG/HEIC/PNG/…) | Wideo (MP4/MOV) |
+| Field | Images (JPEG/HEIC/PNG/…) | Video (MP4/MOV) |
 |---|---|---|
-| Data wykonania | `DateTimeOriginal`, `CreateDate`, `OffsetTimeOriginal` | `QuickTime:CreateDate` (UTC), `Keys:CreationDate` |
+| Capture date | `DateTimeOriginal`, `CreateDate`, `OffsetTimeOriginal` | `QuickTime:CreateDate` (UTC), `Keys:CreationDate` |
 | GPS | `GPSLatitude/Longitude/Altitude` | `Keys:GPSCoordinates` |
-| Opis | `XMP-dc:Description`, `IPTC:Caption-Abstract` | `Keys:Description` |
-| Osoby | `XMP-iptcExt:PersonInImage`, `XMP-dc:Subject` | – |
-| Ulubione | `XMP:Rating=5` | – |
-| Zawsze | mtime pliku = data wykonania | mtime pliku = data wykonania |
+| Description | `XMP-dc:Description`, `EXIF:ImageDescription` | `XMP-dc:Description` |
+| People / Album tags | `XMP-iptcExt:PersonInImage`, `XMP-dc:Subject`, `IPTC:Keywords` | `XMP-dc:Subject` |
+| Favorites | `XMP-xmp:Rating=5` | `XMP-xmp:Rating=5` |
+| Filesystem mtime | set to capture timestamp | set to capture timestamp |
 
-Pełny surowy JSON jest dodatkowo przechowywany w bazie (`media.json`) oraz – opcjonalnie –
-jako plik obok zdjęcia (`WRITE_JSON_SIDECARS=true`).
+## 7. Synology Photos & Immich External Library notes
 
-## 7. Układ danych na NAS
+- Synology Photos treats hardlinks as separate files (showing duplicates on the timeline).
+  Use `ALBUM_LINK_MODE=tag` to store album names in `XMP-dc:Subject` and `IPTC:Keywords`,
+  which both Synology Photos (conditional albums) and Immich External Library index cleanly.
+- Synology DSM only triggers automatic Synology Photos indexing for writes via **SMB**, AFP,
+  or File Station – not NFS. Staging work happens on local/iSCSI storage and final files are
+  written as `.<name>.partial` → `rename` so indexers only see complete files.
 
-```
-/volume1/GooglePhotos            ← jeden udział, montowany w kontenerze jako /photos
-├── Library/2024/07/IMG_1234.jpg ← jedyna fizyczna kopia
-└── Albums/Wakacje 2024/IMG_1234.jpg ← hardlink (0 B dodatkowego miejsca)
-```
+## 8. State & resilience
 
-> **Hardlinki działają tylko w obrębie jednego montowania.** Dlatego `Library` i `Albums`
-> muszą być podkatalogami **tego samego** wolumenu Dockera. Przy błędzie `EXDEV`
-> aplikacja automatycznie przechodzi na kopiowanie (z ostrzeżeniem).
->
-> Synology Photos traktuje hardlinki jak osobne pliki – jeśli indeksuje zarówno
-> `Library`, jak i `Albums`, zdjęcia pojawią się podwójnie na osi czasu. Dla Synology Photos
-> służy tryb **`ALBUM_LINK_MODE=tag`**: nazwa albumu trafia do `XMP-dc:Subject` i
-> `IPTC:Keywords`, a w Synology Photos tworzy się z tych tagów albumy warunkowe.
->
-> Indeksowanie Synology Photos uruchamia się tylko dla zapisów przez SMB/AFP/File Station
-> (nie NFS). Pliki są przygotowywane na stagingu i trafiają do biblioteki jako
-> `.<nazwa>.partial` → `rename`, więc indeksator widzi wyłącznie kompletne pliki.
-> Wdrożenie na k3s: [DEPLOY-K3S.md](DEPLOY-K3S.md).
-
-## 8. Stan i odporność
-
-SQLite (`/config/state.db`) przechowuje:
-
-- `parts` – części ZIP z Drive i ich status (`new → downloaded → processed`),
-- `exports` – zestawy eksportu i ich kompletność,
-- `set_json` – indeks JSON danego eksportu (przetrwa restart kontenera),
-- `media` + `media_alias` – zaimportowane pliki (BLAKE2b treści, ścieżka, metadane),
-- `albums` – przynależność do albumów,
-- `deferred` – pliki czekające na JSON z kolejnych części.
-
-Każdy krok jest idempotentny: przerwane pobieranie wznawia się od ostatniego bajtu
-(nagłówek `Range`), przerwane przetwarzanie ZIP zaczyna się od nowa, a deduplikacja
-gwarantuje brak podwójnych plików. Pliki trafiają do biblioteki atomowo
-(`.tmp` → `os.replace`).
-
-## 9. Bezpieczeństwo
-
-- OAuth 2.0, zakres `drive.readonly` (lub `drive`, tylko gdy włączone usuwanie z Drive).
-- Refresh token w `/config/token.json` (uprawnienia 600), nigdy w logach.
-- Panel chroniony hasłem (HTTP Basic, `PANEL_PASSWORD`); przeznaczony do LAN – nie
-  wystawiać do internetu bez reverse proxy z HTTPS (DSM → Login Portal → Reverse Proxy).
-- Kontener uruchamiany jako nieuprzywilejowany użytkownik DSM (`user: UID:GID`).
-
-## 10. Świadome ograniczenia
-
-- Częstotliwość wyznacza Google: cykliczny Takeout to 6 eksportów co 2 miesiące –
-  po roku harmonogram trzeba odnowić (panel przypomina o tym).
-- Eksport na Drive zużywa limit miejsca konta Google; przy braku miejsca Takeout się nie
-  powiedzie. Opcja `DELETE_FROM_DRIVE=true` zwalnia miejsce po imporcie.
-- Usunięcia w Zdjęciach Google **nie** są odwzorowywane (to kopia zapasowa, nie lustro).
-- Obsługiwany jest tylko format `.zip` (wymagany dostęp swobodny do archiwum).
+SQLite (`/config/state.db`, WAL mode) tracks `exports`, `parts`, `set_json`, `media`,
+`media_alias`, `albums`, and `deferred`. Every step is idempotent: downloads resume via
+HTTP `Range`, interrupted ZIP processing restarts cleanly without duplicating media.

@@ -135,7 +135,7 @@ class Importer:
 
         if album:
             self.link_album(media_id, album)
-        log.debug("Zaimportowano %s -> %s", orig_name, rel)
+        log.debug("Imported %s -> %s", orig_name, rel)
         return media_id
 
     # ------------------------------------------------------------------
@@ -158,7 +158,7 @@ class Importer:
             "UPDATE media SET has_json=1, json=?, taken_ts=COALESCE(?, taken_ts) WHERE id=?",
             (json.dumps(sidecar.data, ensure_ascii=False), meta.taken_ts, media_id),
         )
-        log.info("Uzupełniono metadane: %s", path.name)
+        log.info("Backfilled metadata: %s", path.name)
 
     def _alias(self, media_id: int, size: int, crc32: int, name: str) -> None:
         self.db.execute(
@@ -178,7 +178,7 @@ class Importer:
                 rel = self.db.scalar("SELECT rel_path FROM media WHERE id=?", (media_id,))
                 path = self.s.library_dir / rel if rel else None
                 if path is None or not path.exists():
-                    log.warning("Brak pliku w bibliotece dla albumu '%s': %s", album, rel)
+                    log.warning("Library file missing for album '%s': %s", album, rel)
                     return
                 add_keywords(self.et, path, [self._album_tag(album)])
             self.db.execute("INSERT OR IGNORE INTO albums(media_id, album) VALUES(?,?)", (media_id, album))
@@ -193,7 +193,7 @@ class Importer:
             return
         target = self.s.library_dir / rel
         if not target.exists():
-            log.warning("Brak pliku w bibliotece: %s", target)
+            log.warning("Library file missing: %s", target)
             return
         album_dir = self.s.albums_dir / safe_name(album)
         album_dir.mkdir(parents=True, exist_ok=True)
@@ -208,8 +208,8 @@ class Importer:
                         raise
                     if not self._exdev_warned:
                         log.warning(
-                            "Hardlink niemożliwy (%s) – Library i Albums muszą być na tym samym "
-                            "wolumenie/montowaniu. Używam kopiowania.", e.strerror,
+                            "Hardlink failed (%s) – Library and Albums must reside on the same "
+                            "volume/mount. Falling back to copying.", e.strerror,
                         )
                         self._exdev_warned = True
                     shutil.copy2(target, link)
@@ -218,7 +218,7 @@ class Importer:
             else:
                 shutil.copy2(target, link)
         except OSError as e:
-            log.warning("Nie udało się dodać %s do albumu '%s': %s", target.name, album, e)
+            log.warning("Failed to add %s to album '%s': %s", target.name, album, e)
             return
         self.db.execute(
             "INSERT INTO albums(media_id, album, link_path) VALUES(?,?,?)"

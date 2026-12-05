@@ -2,129 +2,90 @@
 
 [![build](https://github.com/majduk/gphoto-export/actions/workflows/build.yml/badge.svg)](https://github.com/majduk/gphoto-export/actions/workflows/build.yml)
 
-Obraz: `ghcr.io/majduk/gphoto-export:latest` (linux/amd64, linux/arm64) · Licencja: [MIT](LICENSE)
+Image: `ghcr.io/majduk/gphoto-export:latest` (`linux/amd64`, `linux/arm64`) · License: [MIT](LICENSE)
 
-Automatyczna kopia **Zdjęć Google** (oryginały + metadane + albumy) na **Synology NAS**.
-Działa jako kontener w Container Manager, z prostym panelem WWW.
+Self-hosted appliance that automatically archives **Google Photos** (originals + full metadata + albums) to a local **NAS** (Synology Photos, Immich External Library, or plain folders). Runs in Docker or Kubernetes (k3s) with a multilingual web UI (`EN` / `PL`).
 
-> **Dlaczego Takeout, a nie API?** Od 31.03.2025 Google Photos API nie daje dostępu do całej
-> biblioteki (tylko zdjęcia wgrane przez aplikację lub wybrane ręcznie), a pliki z API nie mają
-> danych GPS. Jedyna oficjalna, automatyczna droga to cykliczny Google Takeout na Google Drive.
-> Szczegóły: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Why Google Takeout instead of the Google Photos API?**
+> Since March 31, 2025, Google removed `photoslibrary.readonly` from the Google Photos Library API. Third-party apps can only read photos they uploaded themselves, Picker API requires manual selection, and API downloads strip GPS coordinates. Scheduled Google Takeout exports are the only official, automated way to archive an entire library with original metadata.
+> See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 
-## Jak to działa
+## How it works
 
-1. Google Takeout co 2 miesiące wrzuca archiwa `takeout-*.zip` na Twój Google Drive.
-2. Aplikacja (co `POLL_INTERVAL_MINUTES`) wykrywa nowe archiwa, pobiera je z wznawianiem i weryfikacją MD5.
-3. Z każdego ZIP-a wypakowuje tylko **nowe** pliki (duplikaty z poprzednich eksportów są pomijane bez rozpakowywania),
-   dopasowuje pliki JSON z metadanymi i zapisuje je w EXIF/XMP (data, GPS, opis, osoby, ulubione).
-4. Pliki trafiają do `Library/RRRR/MM/`, albumy odwzorowywane są jako hardlinki w `Albums/<nazwa>/`
-   (bez zajmowania dodatkowego miejsca).
+1. **Two archive sources:**
+   - **Google Drive (automated):** Google Takeout exports `takeout-*.zip` archives to your Drive every 2 months. `gphoto-export` discovers new parts, downloads them with HTTP Range resume and MD5 verification.
+   - **Local inbox (optional):** Drop manually downloaded `takeout-*.zip` archives (e.g. from email links when Drive quota is tight) into `INBOX_DIR` – they are processed through the exact same pipeline.
+2. **Streaming deduplication:** Previously imported files are skipped directly from the ZIP central directory without extracting.
+3. **Metadata restoration:** Matches Takeout JSON sidecars (including truncated names, duplicates, edited copies, and Live Photos) and writes missing EXIF/XMP tags via ExifTool (capture date, GPS, description, people, favorites). Existing embedded metadata is never overwritten.
+4. **Clean library output:** Writes files into `YYYY/MM` folders (`LIBRARY_LAYOUT`) and represents Google albums as hardlinks, symlinks, copies, or **XMP/IPTC tags** (`ALBUM_LINK_MODE=tag` for Synology Photos / Immich External Library).
 
-## Instalacja
+## Installation
 
-> **Wdrożenie na Kubernetes/k3s** (np. gdy NAS nie obsługuje Dockera, jak DS214j):
-> [docs/DEPLOY-K3S.md](docs/DEPLOY-K3S.md). Poniżej wariant z Container Manager na Synology.
+> **Deploying on Kubernetes / k3s** (e.g. Raspberry Pi cluster + Synology NAS):
+> see [docs/DEPLOY-K3S.md](docs/DEPLOY-K3S.md). Below is the Docker Compose setup.
 
-### 1. Projekt w Google Cloud (jednorazowo, ~5 min)
+### 1. Google Cloud project (one-time, ~5 min)
 
-1. https://console.cloud.google.com/ → utwórz projekt (np. `gphoto-export`).
-2. **APIs & Services → Library** → włącz **Google Drive API**.
-3. **OAuth consent screen**: typ *External*, uzupełnij nazwę i e-mail, dodaj zakres
-   `.../auth/drive.readonly`, dodaj siebie jako *Test user*.
-4. **Ważne:** kliknij **Publish app** (status *In production*). W trybie *Testing* refresh token
-   wygasa po 7 dniach i synchronizacja przestanie działać. Weryfikacja przez Google nie jest
-   potrzebna do użytku prywatnego – przy logowaniu zobaczysz ostrzeżenie „Google nie zweryfikował
-   tej aplikacji” → *Zaawansowane* → *Przejdź do…*.
-5. **Credentials → Create credentials → OAuth client ID** → typ **Desktop app** → pobierz JSON.
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project (e.g. `gphoto-export`).
+2. **APIs & Services → Library** → enable **Google Drive API**.
+3. **Google Auth Platform → Overview / Audience**: select **External**, fill in app name and email.
+4. **Data Access (Scopes)**: add `https://www.googleapis.com/auth/drive.readonly` (or `.../auth/drive` if you enable `DELETE_FROM_DRIVE=true`).
+5. **Important:** under **Audience**, click **Publish app** (status *In production*). In *Testing* mode refresh tokens expire after 7 days. Google verification is not required for personal use – click *Advanced → Go to gphoto-export* during your one-time sign-in.
+6. **Clients (Credentials) → Create OAuth client ID** → type **Desktop app** → download JSON.
 
-### 2. Cykliczny eksport Takeout
+### 2. Scheduled Google Takeout
 
-https://takeout.google.com/ → *Odznacz wszystko* → zaznacz tylko **Zdjęcia Google** →
-*Następny krok*:
+Open [takeout.google.com](https://takeout.google.com/) → *Deselect all* → select only **Google Photos** → *Next step*:
 
-- Metoda: **Dodaj do Dysku**
-- Częstotliwość: **Eksportuj co 2 miesiące przez rok**
-- Typ pliku: **.zip** (format .tgz nie jest obsługiwany), rozmiar: **10 GB** lub **50 GB**
+- Destination: **Add to Drive** (or **Send download link via email** for a one-off initial import via `INBOX_DIR` if Drive quota is full)
+- Frequency: **Export every 2 months for 1 year**
+- File type: **`.zip`** (`.tgz` is not supported), size: **2 GB** or **10 GB**
 
-> Eksport zajmuje miejsce na Google Drive. Jeśli miejsca brakuje, ustaw `DELETE_FROM_DRIVE=true`.
-> Po roku harmonogram Takeout wygasa – panel przypomni o tym, gdy przez 75 dni nie pojawi się nowy eksport.
+> Takeout exports to Drive count against your Google storage quota. Enable `DELETE_FROM_DRIVE=true` to clean up archives after import, and use incremental exports (*Only new and updated items*) for recurring runs. After 1 year the schedule expires – the web panel warns if no new export appears for 75 days.
 
-### 3. Synology
+### 3. Docker Compose
 
-1. Zainstaluj **Container Manager** (Centrum pakietów).
-2. Utwórz udział `GooglePhotos` oraz katalogi `docker/gphoto-export/config` i `docker/gphoto-export/staging`.
-   Staging potrzebuje wolnego miejsca ≈ rozmiar jednej części ZIP + kilka GB.
-3. Skopiuj ten katalog na NAS, np. do `/volume1/docker/gphoto-export/app`.
-4. Skopiuj `.env.example` jako `.env` i ustaw co najmniej `PANEL_PASSWORD`.
-5. Sprawdź UID/GID użytkownika (SSH: `id twoj_uzytkownik`) i wpisz w `docker-compose.yml` (`user:`).
-6. Container Manager → **Projekt** → **Utwórz** → ścieżka do katalogu z `docker-compose.yml` → *Zbuduj i uruchom*.
-
-   lub przez SSH:
+1. Create host directories for config, staging (needs free space ≈ 1 ZIP part + a few GB), and photos.
+2. Copy `.env.example` to `.env` and set at least `PANEL_PASSWORD`.
+3. Set `user:` in `docker-compose.yml` to your host `UID:GID` (`id <username>`).
+4. Start the container:
    ```bash
-   cd /volume1/docker/gphoto-export/app
-   sudo docker compose up -d --build
+   docker compose up -d
    ```
 
-### 4. Połączenie konta
+### 4. Sign in
 
-1. Otwórz `http://<adres-NAS>:8080`, zaloguj się (`PANEL_USER`/`PANEL_PASSWORD`).
-2. Wgraj pobrany `client_secret.json`.
-3. Kliknij **Zaloguj w Google**, wyraź zgodę. Przeglądarka przejdzie na
-   `http://localhost:8080/oauth/callback?...` – strona może się nie otworzyć, to normalne.
-   **Skopiuj cały adres z paska** i wklej go w panelu → *Zakończ logowanie*.
-4. Synchronizacja startuje automatycznie.
+1. Open `http://<host>:8080` and log in (`PANEL_USER` / `PANEL_PASSWORD`).
+2. Upload your `client_secret.json`.
+3. Click **Sign in with Google** and grant access. The browser redirects to `http://localhost:8080/oauth/callback?...` (it is normal if the page fails to load). **Copy the full URL from the address bar**, paste it into the panel, and click **Finish sign-in**.
 
-## Konfiguracja
+## Configuration
 
-Wszystkie opcje są w [.env.example](.env.example). Najważniejsze:
+See [.env.example](.env.example) for all options. Key variables:
 
-| Zmienna | Domyślnie | Opis |
+| Variable | Default | Description |
 |---|---|---|
-| `PANEL_PASSWORD` | – | hasło do panelu (wymagane w praktyce) |
-| `POLL_INTERVAL_MINUTES` | `360` | jak często sprawdzać Drive |
-| `DRIVE_FOLDER_NAME` | `Takeout` | folder z archiwami na Drive (puste = cały Drive) |
-| `DELETE_FROM_DRIVE` | `false` | usuwaj archiwa po imporcie (wymaga ponownego połączenia konta) |
+| `PANEL_PASSWORD` | – | HTTP Basic password for the web panel |
+| `DEFAULT_LANG` | `en` | Fallback UI language (`en` / `pl`); overridden by browser or switcher |
+| `POLL_INTERVAL_MINUTES` | `360` | How often to check Drive and local inbox |
+| `DRIVE_FOLDER_NAME` | `Takeout` | Drive folder containing Takeout ZIPs (empty = entire Drive) |
+| `DELETE_FROM_DRIVE` | `false` | Delete Drive ZIPs after import (requires `drive` scope; reconnect account) |
+| `INBOX_DIR` | – | Optional local folder for manually downloaded `takeout-*.zip` files |
+| `DELETE_FROM_INBOX` | `true` | Delete local inbox ZIPs after successful processing |
 | `ALBUM_LINK_MODE` | `hardlink` | `hardlink` / `symlink` / `copy` / `tag` / `none` |
-| `ALBUM_TAG_PREFIX` | – | prefiks tagów albumów w trybie `tag` |
-| `LIBRARY_LAYOUT` | `{year}/{month}` | struktura katalogów biblioteki |
-| `EXPORT_STABLE_HOURS` | `6` | po ilu godzinach bez nowych części eksport jest kompletny |
-| `WRITE_JSON_SIDECARS` | `false` | zapisuj oryginalny JSON obok pliku |
+| `ALBUM_TAG_PREFIX` | – | Optional prefix for album tags in `tag` mode |
+| `LIBRARY_LAYOUT` | `{year}/{month}` | Directory layout inside `LIBRARY_DIR` |
+| `EXPORT_STABLE_HOURS` | `6` | Hours with no new Drive parts before finalizing deferred files |
+| `WRITE_JSON_SIDECARS` | `false` | Write original Takeout JSON next to each imported file |
 
-### Synology Photos
+### Synology Photos & Immich External Library
 
-- Ustaw `LIBRARY_DIR` wewnątrz udziału `photo` (np. `/photos/GooglePhotos` przy montowaniu `photo` jako `/photos`).
-- Ustaw `ALBUM_LINK_MODE=tag`: albumy Google stają się tagami, z których w Synology Photos
-  tworzysz *albumy warunkowe*. Hardlinki dawałyby każde zdjęcie podwójnie na osi czasu.
-- Zapisuj przez **SMB lub lokalnie**, nie przez NFS – plików zapisanych przez NFS
-  Synology Photos nie zaindeksuje automatycznie.
+- Mount your shared `photo` folder and set `LIBRARY_DIR=/photos/GooglePhotos`.
+- Use `ALBUM_LINK_MODE=tag`: Google album names are written into `XMP-dc:Subject` and `IPTC:Keywords`, avoiding duplicate timeline entries (hardlinks appear twice in Synology Photos).
+- For Synology Photos automatic indexing, write over **SMB** (or locally) – files written over NFS are not auto-indexed by DSM.
 
-## Wynik na dysku
-
-```
-/volume1/GooglePhotos
-├── Library
-│   ├── 2023/08/IMG_20230812_101500.jpg
-│   ├── 2024/07/PXL_20240714_183002.mp4
-│   └── Unknown/…            ← pliki bez żadnej daty
-└── Albums
-    └── Wakacje 2024/PXL_20240714_183002.mp4   ← hardlink
-```
-
-## Rozwiązywanie problemów
-
-| Objaw | Przyczyna / rozwiązanie |
-|---|---|
-| „Nie udało się odświeżyć tokenu” po tygodniu | aplikacja OAuth w trybie *Testing* → *Publish app*, połącz ponownie |
-| „Hardlink niemożliwy” w logu | `Library` i `Albums` w różnych montowaniach – zamontuj wspólny katalog |
-| „Za mało miejsca w /data/staging” | zwolnij miejsce lub wybierz w Takeout mniejsze części (10 GB) |
-| Brak nowych eksportów | harmonogram Takeout wygasł (po roku) lub brak miejsca na Drive |
-| Pliki „bez JSON” | normalne dla części plików (np. zrzuty ekranu) – data brana z EXIF / folderu roku |
-
-Dziennik: panel → *Dziennik* lub `/volume1/docker/gphoto-export/config/gphoto-export.log`.
-
-## Testy
+## Tests
 
 ```bash
-sudo docker compose run --rm --no-deps gphoto-export python -m pytest -q tests
+docker compose run --rm --no-deps gphoto-export python -m pytest -q tests
 ```

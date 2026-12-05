@@ -62,7 +62,7 @@ class DriveClient:
         q = "name contains 'takeout-' and trashed = false and mimeType != 'application/vnd.google-apps.folder'"
         folder_ids = self._folder_ids(session)
         if self.folder_name and not folder_ids:
-            log.info("Folder '%s' nie istnieje na Drive – brak eksportów.", self.folder_name)
+            log.info("Folder '%s' does not exist on Drive – no exports found.", self.folder_name)
             return []
         if folder_ids:
             q += " and (" + " or ".join(f"'{fid}' in parents" for fid in folder_ids) + ")"
@@ -85,7 +85,7 @@ class DriveClient:
                 m = TAKEOUT_RE.match(f["name"])
                 if not m:
                     if f["name"].lower().endswith((".tgz", ".tar.gz")):
-                        log.warning("Pominięto %s – obsługiwany jest tylko format .zip.", f["name"])
+                        log.warning("Skipped %s – only .zip archives are supported.", f["name"])
                     continue
                 out.append(
                     DriveFile(
@@ -138,7 +138,7 @@ class DriveClient:
                         break
                     r.raise_for_status()
                     if have and r.status_code != 206:
-                        log.warning("Serwer zignorował Range – pobieranie od początku.")
+                        log.warning("Server ignored Range header – restarting download from 0.")
                         have = 0
                     mode = "ab" if have else "wb"
                     with open(partial, mode) as fh:
@@ -157,7 +157,7 @@ class DriveClient:
                 if attempt > 6:
                     raise
                 wait = min(300, 5 * 2**attempt)
-                log.warning("Błąd pobierania (%s), ponowienie za %ss (próba %s/6).", e, wait, attempt)
+                log.warning("Download error (%s), retrying in %ss (attempt %s/6).", e, wait, attempt)
                 for _ in range(wait):
                     if should_stop():
                         raise StopRequested()
@@ -166,12 +166,12 @@ class DriveClient:
         size = partial.stat().st_size
         if expected_size is not None and size != expected_size:
             partial.unlink(missing_ok=True)
-            raise IOError(f"Niezgodny rozmiar pliku: {size} != {expected_size}")
+            raise IOError(f"File size mismatch: {size} != {expected_size}")
         if expected_md5:
             md5 = _md5(partial, should_stop)
             if md5 != expected_md5:
                 partial.unlink(missing_ok=True)
-                raise IOError(f"Niezgodna suma MD5 ({md5} != {expected_md5}) – plik zostanie pobrany ponownie.")
+                raise IOError(f"MD5 mismatch ({md5} != {expected_md5}) – will re-download.")
         partial.replace(dest)
         return dest
 

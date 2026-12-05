@@ -197,3 +197,48 @@ def test_flash_cookie_non_ascii():
     header = dict((k.decode(), v.decode()) for k, v in resp.raw_headers)["set-cookie"]
     raw_val = header.split("flash=", 1)[1].split(";", 1)[0]
     assert unquote(raw_val) == "ok|Zapisano client_secret.json. Teraz połącz konto Google."
+
+
+def test_i18n_selection_and_strings():
+    from app.i18n import STRINGS, pick_lang, tr
+
+    assert pick_lang(None, "pl-PL,pl;q=0.9,en;q=0.8", "en") == "pl"
+    assert pick_lang("en", "pl-PL,pl;q=0.9", "pl") == "en"
+    assert pick_lang(None, "de-DE", "en") == "en"
+    assert set(STRINGS["en"]) == set(STRINGS["pl"])
+    assert "downloading foo.zip" == tr("en", "act_downloading", name="foo.zip")
+    assert "pobieranie foo.zip" == tr("pl", "act_downloading", name="foo.zip")
+
+
+def test_local_inbox_end_to_end(tmp_path):
+    from app.auth import AuthManager
+    from app.drive import DriveClient
+    from app.sync import SyncService
+
+    inbox = tmp_path / "inbox"
+    s = Settings(
+        config_dir=tmp_path / "config", staging_dir=tmp_path / "staging",
+        library_dir=tmp_path / "photos" / "GooglePhotos", albums_dir=tmp_path / "photos" / "Albums",
+        inbox_dir=inbox, delete_from_inbox=True, inbox_settle_seconds=0,
+        album_link_mode="tag", timezone="Europe/Warsaw",
+    )
+    s.ensure_dirs()
+    db = Database(s.db_path)
+    auth = AuthManager(s)  # not connected to Drive – inbox should still work
+    proc = TakeoutProcessor(s, db, Importer(s, db, exiftool=None))
+    svc = SyncService(s, db, auth, DriveClient(auth), proc)
+
+    # Part 1 has media, Part 2 has its JSON sidecar
+    p1 = make_zip(inbox / "takeout-20261205T080000Z-1-001.zip", {
+        f"{ROOT}/Photos from 2024/IMG_A.jpg": b"img-a",
+    })
+    p2 = make_zip(inbox / "takeout-20261205T080000Z-1-002.zip", {
+        f"{ROOT}/Photos from 2024/IMG_A.jpg.json": sidecar("IMG_A.jpg"),
+    })
+    svc.run_cycle()
+
+    assert not p1.exists() and not p2.exists()
+    assert db.scalar("SELECT COUNT(*) FROM media") == 1
+    assert db.scalar("SELECT has_json FROM media") == 1
+    assert db.scalar("SELECT status FROM exports") == "done"
+    assert (s.library_dir / "2024" / "07" / "IMG_A.jpg").exists()

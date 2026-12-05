@@ -46,12 +46,12 @@ class AuthManager:
     def save_client_secret(self, raw: bytes) -> None:
         data = json.loads(raw.decode("utf-8"))
         if not ({"installed", "web"} & data.keys()):
-            raise AuthError("Plik nie wygląda na client_secret.json (brak klucza 'installed' lub 'web').")
+            raise AuthError("File does not look like client_secret.json (missing 'installed' or 'web' key).")
         _write_private(self.s.client_secret_path, json.dumps(data))
 
     def _client_config(self) -> dict:
         if not self.has_client_secret():
-            raise AuthError("Brak pliku client_secret.json w katalogu /config.")
+            raise AuthError("Missing client_secret.json in /config.")
         return json.loads(self.s.client_secret_path.read_text("utf-8"))
 
     # -- flow --------------------------------------------------------------
@@ -83,37 +83,37 @@ class AuthManager:
 
         q = parse_qs(urlparse(authorization_response.strip()).query)
         if "error" in q:
-            raise AuthError(f"Google odrzucił autoryzację: {q['error'][0]}")
+            raise AuthError(f"Google rejected authorization: {q['error'][0]}")
         state = (q.get("state") or [None])[0]
         if not state or "code" not in q:
-            raise AuthError("Adres nie zawiera parametrów 'code' i 'state'.")
+            raise AuthError("URL is missing 'code' or 'state' query parameters.")
         with self._lock:
             pending = self._pending.pop(state, None)
         if pending is None:
-            raise AuthError("Nieznany lub wygasły parametr 'state' – rozpocznij logowanie ponownie.")
+            raise AuthError("Unknown or expired 'state' parameter – please start sign-in again.")
         flow = self._flow(state=state, code_verifier=pending[0])
         flow.fetch_token(code=q["code"][0])
         creds = flow.credentials
         if not creds.refresh_token:
-            raise AuthError("Google nie zwrócił refresh tokenu. Usuń dostęp aplikacji w koncie Google i spróbuj ponownie.")
+            raise AuthError("Google did not return a refresh token. Revoke app access in your Google Account and try again.")
         with self._lock:
             self._creds = creds
             _write_private(self.s.token_path, creds.to_json())
-        log.info("Zapisano token OAuth.")
+        log.info("Saved OAuth token.")
 
     # -- credentials -------------------------------------------------------
     def credentials(self) -> Credentials:
         with self._lock:
             if self._creds is None:
                 if not self.s.token_path.exists():
-                    raise AuthError("Aplikacja nie jest połączona z kontem Google.")
+                    raise AuthError("Application is not connected to a Google account.")
                 self._creds = Credentials.from_authorized_user_file(str(self.s.token_path))
             creds = self._creds
             if not creds.valid:
                 try:
                     creds.refresh(Request())
                 except Exception as e:  # google.auth.exceptions.RefreshError
-                    raise AuthError(f"Nie udało się odświeżyć tokenu ({e}). Połącz konto ponownie.") from e
+                    raise AuthError(f"Failed to refresh token ({e}). Please reconnect your account.") from e
                 _write_private(self.s.token_path, creds.to_json())
             return creds
 
