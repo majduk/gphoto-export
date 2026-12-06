@@ -242,3 +242,17 @@ def test_local_inbox_end_to_end(tmp_path):
     assert db.scalar("SELECT has_json FROM media") == 1
     assert db.scalar("SELECT status FROM exports") == "done"
     assert (s.library_dir / "2024" / "07" / "IMG_A.jpg").exists()
+
+
+def test_skip_trash_and_strip_album_names(env, tmp_path):
+    s, db, proc = env
+    p = make_zip(tmp_path / "p.zip", {
+        f"{ROOT}/Kosz/DELETED.jpg": b"del",
+        f"{ROOT}/Kosz/DELETED.jpg.json": sidecar("DELETED.jpg"),
+        f"{ROOT}/My Album /IMG.jpg": b"img",
+        f"{ROOT}/My Album /IMG.jpg.json": sidecar("IMG.jpg"),
+    })
+    c = proc.process_part("takeout-20261206T000000Z", p)
+    assert c["skipped"] == 1 and c["imported"] == 1
+    assert db.scalar("SELECT COUNT(*) FROM media") == 1
+    assert db.scalar("SELECT album FROM albums") == "My Album"

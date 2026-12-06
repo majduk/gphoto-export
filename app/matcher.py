@@ -29,7 +29,7 @@ IMAGE_EXT = {
     ".avif", ".jxl", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".srw", ".pef",
 }
 VIDEO_EXT = {
-    ".mp4", ".m4v", ".mov", ".3gp", ".3g2", ".avi", ".mkv", ".mts", ".m2ts", ".wmv", ".mpg", ".mpeg", ".webm",
+    ".mp4", ".m4v", ".mov", ".3gp", ".3g2", ".avi", ".mkv", ".mts", ".m2ts", ".wmv", ".mpg", ".mpeg", ".webm", ".mp",
 }
 NON_MEDIA_EXT = {".json", ".html", ".htm"}
 
@@ -155,10 +155,11 @@ class FolderIndex:
             if len(hits) == 1:
                 return hits[0]
 
-        # 3. same stem, different extension (Live Photos: IMG.MP4 <-> IMG.HEIC.json)
+        # 3. same stem with different extension (Live Photos: IMG.MP4 <-> IMG.HEIC.json,
+        #    Pixel Motion Photos: PXL_...MP <-> PXL_...MP.jpg.json)
         for base, dup in cands:
             stem, ext = split_ext(base)
-            hits = [sc for sc in self.sidecars if sc.dup == dup and sc.nstem == stem]
+            hits = [sc for sc in self.sidecars if sc.dup == dup and (sc.nstem == stem or sc.nstem == base)]
             if len(hits) == 1:
                 return hits[0]
             if len(hits) > 1:

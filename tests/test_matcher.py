@@ -6,7 +6,7 @@ def sc(title, ts=1_600_000_000):
 
 
 def idx(*items):
-    return FolderIndex.from_json(items, ["-edited", "-edytowane"])
+    return FolderIndex.from_json(items, ["-edited", "-edytowano", "-edytowane"])
 
 
 def test_json_core_variants():
@@ -34,12 +34,17 @@ def test_exact_and_duplicates():
 def test_edited_uses_original():
     i = idx(("IMG_1.jpg.json", sc("IMG_1.jpg")))
     assert i.match("IMG_1-edited.jpg") is not None
+    assert i.match("IMG_1-edytowano.jpg") is not None
     assert i.match("IMG_1-edytowane.jpg") is not None
 
 
-def test_live_photo_video():
-    i = idx(("IMG_9.HEIC.supplemental-metadata.json", sc("IMG_9.HEIC")))
+def test_live_photo_and_pixel_motion_video():
+    i = idx(
+        ("IMG_9.HEIC.supplemental-metadata.json", sc("IMG_9.HEIC")),
+        ("PXL_20250526_085125765.MP.jpg.supplemental-metadata.json", sc("PXL_20250526_085125765.MP.jpg")),
+    )
     assert i.match("IMG_9.MP4").title == "IMG_9.HEIC"
+    assert i.match("PXL_20250526_085125765.MP").title == "PXL_20250526_085125765.MP.jpg"
 
 
 def test_truncated_names():

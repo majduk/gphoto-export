@@ -277,7 +277,7 @@ def build_assignments(path: Path, meta: PhotoMeta, tags: dict, tz: ZoneInfo,
                 for t in ("QuickTime:CreateDate", "QuickTime:ModifyDate", "QuickTime:TrackCreateDate",
                           "QuickTime:TrackModifyDate", "QuickTime:MediaCreateDate", "QuickTime:MediaModifyDate"):
                     a.append(f"-{t}={utc_s}+00:00")
-            if not _valid_date(tags.get("Keys:CreationDate")) and ext in {".mp4", ".m4v", ".mov"}:
+            if not _valid_date(tags.get("Keys:CreationDate")) and ext in {".mp4", ".m4v", ".mov", ".mp"}:
                 a.append(f"-Keys:CreationDate={local_s}{off}")
         elif not _valid_date(tags.get("DateTimeOriginal")):
             a.append(f"-DateTimeOriginal={local_s}")
@@ -288,7 +288,7 @@ def build_assignments(path: Path, meta: PhotoMeta, tags: dict, tz: ZoneInfo,
     if meta.has_gps and tags.get("GPSLatitude") in (None, "") and tags.get("GPSLongitude") in (None, ""):
         assert meta.lat is not None and meta.lon is not None
         if is_video:
-            if ext in {".mp4", ".m4v", ".mov"}:
+            if ext in {".mp4", ".m4v", ".mov", ".mp"}:
                 a.append(f"-Keys:GPSCoordinates={meta.lat:.7f}, {meta.lon:.7f}, {meta.alt or 0:.1f}")
         else:
             a += [

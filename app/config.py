@@ -70,9 +70,10 @@ class Settings:
     edited_suffixes: list[str] = field(
         default_factory=lambda: _list(
             "EDITED_SUFFIXES",
-            "-edited,-edytowane,-bearbeitet,-modifié,-modificato,-editado,-bewerkt,-redigerad,-upravené",
+            "-edited,-edytowano,-edytowane,-bearbeitet,-modifié,-modificato,-editado,-bewerkt,-redigerad,-upravené",
         )
     )
+    skip_trash: bool = field(default_factory=lambda: _bool("SKIP_TRASH", True))
 
     @property
     def db_path(self) -> Path:

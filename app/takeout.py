@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 # "Photos from 2019", "Zdjęcia z 2019", "Fotos von 2019", ...
 _YEAR_FOLDER = re.compile(r"^\D*?((?:18|19|20)\d{2})$")
+_TRASH_FOLDERS = {"trash", "kosz", "papierkorb", "corbeille", "papelera", "cestino", "prullenbak", "papperskorg"}
 BUF = 1024 * 1024
 
 
@@ -84,6 +85,9 @@ class TakeoutProcessor:
 
     def _process_entry(self, set_id: str, zf: zipfile.ZipFile, info: zipfile.ZipInfo, counters: dict) -> None:
         d, name = posixpath.split(info.filename)
+        if self.s.skip_trash and posixpath.basename(d).strip().casefold() in _TRASH_FOLDERS:
+            counters["skipped"] += 1
+            return
         album, year = self._folder_info(set_id, d)
         known = self.importer.known_media_id(info.file_size, info.CRC, name)
         sidecar = self._match(set_id, d, name)
@@ -166,7 +170,7 @@ class TakeoutProcessor:
         key = (set_id, d)
         if key in self._album_cache:
             return self._album_cache[key]
-        folder = posixpath.basename(d)
+        folder = posixpath.basename(d).strip()
         row = self.db.one("SELECT data FROM set_json WHERE set_id=? AND dir=? AND kind='album' LIMIT 1", (set_id, d))
         title = None
         if row:
