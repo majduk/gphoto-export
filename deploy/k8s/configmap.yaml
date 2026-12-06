@@ -28,4 +28,13 @@ data:
   # Desktop-app OAuth client: after consent copy the localhost URL and paste it in the panel.
   OAUTH_REDIRECT_URI: http://localhost:8080/oauth/callback
   PANEL_USER: admin
+  # Panel is exposed exclusively on the private tailnet -> no Basic Auth needed inside HA iframe.
+  PANEL_TRUST_NETWORK: "true"
+  PANEL_FRAME_ANCESTORS: https://ha-dom.tail5d9b20.ts.net
+  PANEL_URL: https://gphoto.tail5d9b20.ts.net
   DEFAULT_LANG: en
+  # Home Assistant MQTT Discovery via cluster Mosquitto
+  MQTT_HOST: mosquitto.default.svc.cluster.local
+  MQTT_PORT: "1883"
+  MQTT_PREFIX: gphoto_export
+  MQTT_DISCOVERY_PREFIX: homeassistant

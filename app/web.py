@@ -23,6 +23,7 @@ from .drive import DriveClient
 from .i18n import STRINGS, SUPPORTED_LANGS, pick_lang, tr
 from .importer import Importer
 from .metadata import ExifTool
+from .mqtt import MqttBridge
 from .sync import RingBufferHandler, SyncService
 from .takeout import TakeoutProcessor
 
@@ -67,7 +68,22 @@ class App:
         self.importer = Importer(settings, self.db, self.exiftool)
         self.processor = TakeoutProcessor(settings, self.db, self.importer)
         self.drive = DriveClient(self.auth, settings.drive_folder_name)
-        self.sync = SyncService(settings, self.db, self.auth, self.drive, self.processor)
+        self.mqtt: MqttBridge | None = None
+        self.sync = SyncService(
+            settings, self.db, self.auth, self.drive, self.processor,
+            on_change=lambda: self.mqtt.notify() if self.mqtt else None,
+        )
+        self.mqtt = MqttBridge(
+            settings,
+            get_status=lambda: _status_payload(settings.default_lang),
+            on_sync=self.sync.trigger,
+            on_stop=self.sync.request_stop,
+            on_retry=self.retry_failed_parts,
+        )
+
+    def retry_failed_parts(self) -> None:
+        self.db.execute("UPDATE parts SET status='new', error=NULL WHERE status='error'")
+        self.sync.trigger()
 
 
 state: App | None = None
@@ -78,8 +94,12 @@ async def lifespan(_: FastAPI):
     global state
     state = App()
     state.sync.start()
+    if state.mqtt:
+        state.mqtt.start()
     log.info("gphoto-export %s started (panel on port %s).", __version__, settings.port)
     yield
+    if state.mqtt:
+        state.mqtt.stop()
     state.sync.shutdown()
     if state.exiftool:
         state.exiftool.close()
@@ -88,6 +108,14 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="gphoto-export", lifespan=lifespan, docs_url=None, redoc_url=None)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 security = HTTPBasic(auto_error=False)
+
+
+@app.middleware("http")
+async def _frame_headers(request: Request, call_next):
+    response = await call_next(request)
+    if settings.panel_frame_ancestors:
+        response.headers["Content-Security-Policy"] = f"frame-ancestors 'self' {settings.panel_frame_ancestors}"
+    return response
 
 
 def S() -> App:
@@ -118,9 +146,23 @@ def require_auth(request: Request, creds: HTTPBasicCredentials | None = Depends(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid request origin")
 
 
+def _is_https(request: Request | None) -> bool:
+    if request is None:
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+def _cookie_opts(request: Request | None) -> dict:
+    # Inside a cross-origin HTTPS iframe (e.g. Home Assistant), SameSite=None; Secure is required.
+    if _is_https(request):
+        return {"httponly": True, "samesite": "none", "secure": True}
+    return {"httponly": True, "samesite": "lax", "secure": False}
+
+
 def flash(request: Request | None, msg: str, level: str = "ok") -> RedirectResponse:
     resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie("flash", quote(f"{level}|{msg}", safe=""), max_age=30, httponly=True, samesite="lax")
+    resp.set_cookie("flash", quote(f"{level}|{msg}", safe=""), max_age=30, **_cookie_opts(request))
     return resp
 
 
@@ -161,7 +203,7 @@ def _status_payload(lang: str = "en") -> dict:
             "delete_from_drive": settings.delete_from_drive,
             "drive_folder_name": settings.drive_folder_name,
             "redirect_uri": settings.oauth_redirect_uri,
-            "panel_protected": bool(settings.panel_password),
+            "panel_protected": bool(settings.panel_password) or settings.panel_trust_network,
         },
     }
 
@@ -172,10 +214,10 @@ def healthz() -> dict:
 
 
 @app.get("/lang/{code}")
-def set_lang(code: str):
+def set_lang(request: Request, code: str):
     resp = RedirectResponse("/", status_code=303)
     if code in SUPPORTED_LANGS:
-        resp.set_cookie("lang", code, max_age=365 * 86400, httponly=True, samesite="lax")
+        resp.set_cookie("lang", code, max_age=365 * 86400, **_cookie_opts(request))
     return resp
 
 
@@ -261,6 +303,5 @@ def sync_stop(request: Request):
 
 @app.post("/parts/retry", dependencies=[Depends(require_auth)])
 def parts_retry(request: Request):
-    S().db.execute("UPDATE parts SET status='new', error=NULL WHERE status='error'")
-    S().sync.trigger()
+    S().retry_failed_parts()
     return flash(request, tr(get_lang(request), "flash_retrying"))

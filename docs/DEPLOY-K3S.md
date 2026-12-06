@@ -69,7 +69,12 @@ If your Google Drive quota is too small for the initial full Takeout export:
 3. Click **Sync now** in the panel (or wait for the next cycle). Once all parts finish
    processing, `gphoto-export` automatically finalizes deferred files and cleans up the inbox.
 
-## 5. Operations
+## 5. Home Assistant integration
+
+- **MQTT Discovery** is pre-configured in `configmap.yaml` (`MQTT_HOST: mosquitto.default.svc.cluster.local`). The `gphoto-export` device and all its sensors/buttons appear automatically under *Settings → Devices & Services → MQTT*.
+- **Sidebar panel:** in Home Assistant go to *Settings → Dashboards → Add Dashboard → Webpage*, set URL to `https://gphoto.<tailnet>.ts.net`, icon `mdi:google-photos`, and enable *Show in sidebar*.
+
+## 6. Operations
 
 ```bash
 kubectl -n gphoto-export logs -f deploy/gphoto-export        # live logs

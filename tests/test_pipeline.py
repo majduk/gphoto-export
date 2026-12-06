@@ -256,3 +256,30 @@ def test_skip_trash_and_strip_album_names(env, tmp_path):
     assert c["skipped"] == 1 and c["imported"] == 1
     assert db.scalar("SELECT COUNT(*) FROM media") == 1
     assert db.scalar("SELECT album FROM albums") == "My Album"
+
+
+def test_mqtt_discovery_and_state():
+    from app.mqtt import build_discovery_configs, format_state_payload
+
+    s = Settings(mqtt_host="mosquitto", mqtt_prefix="gphoto_export", panel_url="https://gphoto.example.ts.net")
+    cfgs = dict(build_discovery_configs(s))
+    assert "homeassistant/sensor/gphoto_export/media_count/config" in cfgs
+    assert "homeassistant/binary_sensor/gphoto_export/takeout_stale/config" in cfgs
+    assert "homeassistant/button/gphoto_export/sync_now/config" in cfgs
+    assert cfgs["homeassistant/sensor/gphoto_export/status/config"]["device"]["configuration_url"] == "https://gphoto.example.ts.net"
+
+    payload = format_state_payload({
+        "running": True,
+        "activity": "processing foo.zip",
+        "progress": (50, 200),
+        "connected": True,
+        "takeout_stale": False,
+        "last_error": "",
+        "last_cycle_end": 1_720_000_000.0,
+        "next_run_at": 1_720_021_600.0,
+        "stats": {"media": 100, "media_bytes": 2 * 1024**3, "albums": 3, "without_json": 0, "deferred": 0, "parts_pending": 1, "parts_error": 0},
+    })
+    assert payload["progress_pct"] == 25.0
+    assert payload["media_gb"] == 2.0
+    assert payload["has_error"] is False
+    assert payload["last_sync"].endswith("+00:00")

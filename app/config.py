@@ -63,8 +63,22 @@ class Settings:
     # Web panel
     panel_user: str = field(default_factory=lambda: os.environ.get("PANEL_USER", "admin"))
     panel_password: str = field(default_factory=lambda: os.environ.get("PANEL_PASSWORD", ""))
+    panel_trust_network: bool = field(default_factory=lambda: _bool("PANEL_TRUST_NETWORK", False))
+    panel_frame_ancestors: str = field(default_factory=lambda: os.environ.get("PANEL_FRAME_ANCESTORS", "").strip())
+    panel_url: str = field(default_factory=lambda: os.environ.get("PANEL_URL", "").strip())
     port: int = field(default_factory=lambda: _int("PORT", 8080))
     default_lang: str = field(default_factory=lambda: os.environ.get("DEFAULT_LANG", "en").lower())
+
+    # MQTT (Home Assistant Discovery)
+    mqtt_host: str = field(default_factory=lambda: os.environ.get("MQTT_HOST", "").strip())
+    mqtt_port: int = field(default_factory=lambda: _int("MQTT_PORT", 1883))
+    mqtt_username: str = field(default_factory=lambda: os.environ.get("MQTT_USERNAME", "").strip())
+    mqtt_password: str = field(default_factory=lambda: os.environ.get("MQTT_PASSWORD", ""))
+    mqtt_prefix: str = field(default_factory=lambda: os.environ.get("MQTT_PREFIX", "gphoto_export").strip().strip("/"))
+    mqtt_discovery_prefix: str = field(
+        default_factory=lambda: os.environ.get("MQTT_DISCOVERY_PREFIX", "homeassistant").strip().strip("/")
+    )
+    mqtt_publish_interval: int = field(default_factory=lambda: _int("MQTT_PUBLISH_INTERVAL", 30))
 
     # Localised suffixes Google adds to edited copies.
     edited_suffixes: list[str] = field(

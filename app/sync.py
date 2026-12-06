@@ -49,12 +49,14 @@ def _is_complete_zip(path: Path) -> bool:
 
 class SyncService:
     def __init__(self, settings: Settings, db: Database, auth: AuthManager,
-                 drive: DriveClient, processor: TakeoutProcessor):
+                 drive: DriveClient, processor: TakeoutProcessor,
+                 on_change: Any = None):
         self.s = settings
         self.db = db
         self.auth = auth
         self.drive = drive
         self.processor = processor
+        self._on_change = on_change
         self._trigger = threading.Event()
         self._stop = threading.Event()
         self._shutdown = threading.Event()
@@ -67,6 +69,11 @@ class SyncService:
     def _set_activity(self, key: str, **kwargs: Any) -> None:
         self.activity_key = key
         self.activity_args = kwargs
+        if self._on_change:
+            try:
+                self._on_change()
+            except Exception:
+                pass
 
     def activity_text(self, lang: str = "en") -> str:
         return tr(lang, self.activity_key, **self.activity_args)
@@ -190,6 +197,11 @@ class SyncService:
             self.running = False
             self.progress = None
             self.db.set("last_cycle_end", time.time())
+            if self._on_change:
+                try:
+                    self._on_change()
+                except Exception:
+                    pass
 
     def _handle_inbox_part(self, p) -> None:
         assert self.s.inbox_dir is not None

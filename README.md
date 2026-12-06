@@ -84,6 +84,13 @@ See [.env.example](.env.example) for all options. Key variables:
 - Use `ALBUM_LINK_MODE=tag`: Google album names are written into `XMP-dc:Subject` and `IPTC:Keywords`, avoiding duplicate timeline entries (hardlinks appear twice in Synology Photos).
 - For Synology Photos automatic indexing, write over **SMB** (or locally) – files written over NFS are not auto-indexed by DSM.
 
+### Home Assistant integration (MQTT Discovery + sidebar panel)
+
+`gphoto-export` integrates natively with Home Assistant (no HACS install needed):
+
+1. **MQTT Discovery:** set `MQTT_HOST` (and optional `MQTT_USERNAME`/`MQTT_PASSWORD`) to your MQTT broker (e.g. Mosquitto). A **gphoto-export** device appears automatically in Home Assistant with sensors (status, media count, library size, albums, progress, last sync, last error), binary sensors (running, error, Takeout stale >75d), and buttons (Sync now, Stop, Retry failed).
+2. **Sidebar panel (iframe):** in Home Assistant go to *Settings → Dashboards → Add Dashboard → Webpage*, enter your HTTPS panel URL, choose an icon (e.g. `mdi:google-photos`), and enable *Show in sidebar*. Set `PANEL_FRAME_ANCESTORS` to your Home Assistant origin and (if only exposed on a private VPN/tailnet) leave `PANEL_PASSWORD` empty with `PANEL_TRUST_NETWORK=true` so browsers and the HA Companion App don't block Basic Auth in iframes.
+
 ## Tests
 
 ```bash
