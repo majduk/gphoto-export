@@ -30,7 +30,7 @@ data:
   PANEL_USER: admin
   # Panel is exposed exclusively on the private tailnet -> no Basic Auth needed inside HA iframe.
   PANEL_TRUST_NETWORK: "true"
-  PANEL_FRAME_ANCESTORS: https://ha-dom.tail5d9b20.ts.net
+  PANEL_FRAME_ANCESTORS: "https://ha-dom.tail5d9b20.ts.net http://192.168.2.10 http://192.168.2.11 http://192.168.2.12 http://192.168.2.13"
   PANEL_URL: https://gphoto.tail5d9b20.ts.net
   DEFAULT_LANG: en
   # Home Assistant MQTT Discovery via cluster Mosquitto
