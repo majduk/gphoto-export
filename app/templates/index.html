@@ -48,7 +48,7 @@
   </div>
   <nav class="langs">
     {% for code in langs %}
-      <a href="/lang/{{ code }}" class="{{ 'active' if code == lang else '' }}">{{ code }}</a>
+      <a href="{{ base }}/lang/{{ code }}" class="{{ 'active' if code == lang else '' }}">{{ code }}</a>
     {% endfor %}
   </nav>
 </header>
@@ -62,21 +62,21 @@
   <h2>{{ t.sec_google }}</h2>
   {% if not d.has_client_secret %}
     <p>{{ t.upload_secret_hint | safe }}</p>
-    <form method="post" action="/client-secret" enctype="multipart/form-data">
+    <form method="post" action="{{ base }}/client-secret" enctype="multipart/form-data">
       <input type="file" name="file" accept=".json" required> <button>{{ t.btn_upload }}</button>
     </form>
   {% elif not d.connected %}
     <ol>
-      <li><a class="btn" href="/auth/start" target="_blank" rel="noopener">{{ t.btn_google_login }}</a></li>
+      <li><a class="btn" href="{{ base }}/auth/start" target="_blank" rel="noopener">{{ t.btn_google_login }}</a></li>
       <li>{{ t.oauth_paste_hint.format(redirect_uri=d.settings.redirect_uri) | safe }}</li>
     </ol>
-    <form method="post" action="/auth/paste">
+    <form method="post" action="{{ base }}/auth/paste">
       <input type="text" name="url" placeholder="http://localhost:8080/oauth/callback?state=...&code=..." required>
       <p><button>{{ t.btn_finish_login }}</button></p>
     </form>
   {% else %}
     <p class="ok">● {{ t.connected_drive }}</p>
-    <form class="inline" method="post" action="/auth/disconnect"><button class="sec">{{ t.btn_disconnect }}</button></form>
+    <form class="inline" method="post" action="{{ base }}/auth/disconnect"><button class="sec">{{ t.btn_disconnect }}</button></form>
   {% endif %}
 </section>
 
@@ -86,9 +86,9 @@
   <div class="bar"><i id="bar"></i></div>
   <p class="muted" id="times"></p>
   {% if d.last_error %}<p class="err">{{ t.label_last_error }} {{ d.last_error }}</p>{% endif %}
-  <form class="inline" method="post" action="/sync/run"><button>{{ t.btn_sync_now }}</button></form>
-  <form class="inline" method="post" action="/sync/stop"><button class="sec">{{ t.btn_stop }}</button></form>
-  {% if d.errors %}<form class="inline" method="post" action="/parts/retry"><button class="danger">{{ t.btn_retry_errors.format(count=d.errors|length) }}</button></form>{% endif %}
+  <form class="inline" method="post" action="{{ base }}/sync/run"><button>{{ t.btn_sync_now }}</button></form>
+  <form class="inline" method="post" action="{{ base }}/sync/stop"><button class="sec">{{ t.btn_stop }}</button></form>
+  {% if d.errors %}<form class="inline" method="post" action="{{ base }}/parts/retry"><button class="danger">{{ t.btn_retry_errors.format(count=d.errors|length) }}</button></form>{% endif %}
 </section>
 
 <section class="card">
@@ -133,6 +133,7 @@
 </main>
 
 <script>
+const BASE = {{ base | tojson }};
 const LOCALE = {{ ('pl-PL' if lang == 'pl' else 'en-GB') | tojson }};
 const LAST_LBL = {{ t.last_sync | tojson }};
 const NEXT_LBL = {{ t.next_sync | tojson }};
@@ -151,7 +152,7 @@ function render(d) {
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 async function poll() {
-  try { const r = await fetch('/api/status', {credentials: 'same-origin'}); if (r.ok) render(await r.json()); } catch (e) {}
+  try { const r = await fetch(BASE + '/api/status', {credentials: 'same-origin'}); if (r.ok) render(await r.json()); } catch (e) {}
 }
 poll(); setInterval(poll, 4000);
 </script>

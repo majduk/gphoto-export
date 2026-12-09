@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -126,5 +128,74 @@ class Settings:
         if self.inbox_dir is not None:
             self.inbox_dir.mkdir(parents=True, exist_ok=True)
 
+    def apply_ha_options(self, options_path: Path | None = None) -> bool:
+        """Load Home Assistant Add-on options from /data/options.json when present."""
+        path = options_path or Path(os.environ.get("HA_OPTIONS_PATH", "/data/options.json"))
+        if not path.is_file():
+            return False
+        try:
+            opts = json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(opts, dict):
+            return False
+
+        # In HA Add-on mode, /config belongs to Home Assistant itself; persist our state under /data/config.
+        if not os.environ.get("CONFIG_DIR"):
+            self.config_dir = Path("/data/config")
+        if not os.environ.get("PANEL_TRUST_NETWORK"):
+            self.panel_trust_network = True
+
+        path_keys = ("library_dir", "albums_dir", "inbox_dir")
+        for k in path_keys:
+            if k in opts:
+                v = (opts[k] or "").strip()
+                if k == "inbox_dir":
+                    self.inbox_dir = Path(v) if v else None
+                elif v:
+                    setattr(self, k, Path(v))
+
+        str_keys = (
+            "album_link_mode", "album_tag_prefix", "library_layout", "drive_folder_name",
+            "timezone", "oauth_redirect_uri", "default_lang",
+            "mqtt_host", "mqtt_username", "mqtt_password", "mqtt_prefix", "mqtt_discovery_prefix",
+        )
+        for k in str_keys:
+            if k in opts and opts[k] is not None:
+                v = str(opts[k]).strip()
+                if k in ("album_link_mode", "default_lang"):
+                    v = v.lower()
+                setattr(self, k, v)
+
+        bool_keys = ("delete_from_drive", "delete_from_inbox", "write_json_sidecars", "skip_trash")
+        for k in bool_keys:
+            if k in opts and opts[k] is not None:
+                setattr(self, k, bool(opts[k]))
+
+        int_keys = ("poll_interval_minutes", "export_stable_hours", "inbox_settle_seconds", "mqtt_port")
+        for k in int_keys:
+            if k in opts and opts[k] is not None:
+                setattr(self, k, int(opts[k]))
+
+        # Auto-discover HA Supervisor MQTT service (services: ["mqtt:want"]) when mqtt_host is not set manually.
+        token = os.environ.get("SUPERVISOR_TOKEN", "").strip()
+        if token and not self.mqtt_host:
+            try:
+                req = urllib.request.Request(
+                    "http://supervisor/services/mqtt",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    data = json.loads(r.read().decode("utf-8")).get("data") or {}
+                if data.get("host"):
+                    self.mqtt_host = str(data["host"])
+                    self.mqtt_port = int(data.get("port") or 1883)
+                    self.mqtt_username = str(data.get("username") or "")
+                    self.mqtt_password = str(data.get("password") or "")
+            except Exception:
+                pass
+        return True
+
 
 settings = Settings()
+settings.apply_ha_options()

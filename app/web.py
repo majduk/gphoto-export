@@ -146,6 +146,17 @@ def require_auth(request: Request, creds: HTTPBasicCredentials | None = Depends(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid request origin")
 
 
+def ingress_prefix(request: Request | None) -> str:
+    if request is None:
+        return ""
+    raw = (request.headers.get("x-ingress-path") or "").strip()
+    return raw.rstrip("/") if raw.startswith("/") else ""
+
+
+def _home_url(request: Request | None) -> str:
+    return f"{ingress_prefix(request)}/"
+
+
 def _is_https(request: Request | None) -> bool:
     if request is None:
         return False
@@ -161,7 +172,7 @@ def _cookie_opts(request: Request | None) -> dict:
 
 
 def flash(request: Request | None, msg: str, level: str = "ok") -> RedirectResponse:
-    resp = RedirectResponse("/", status_code=303)
+    resp = RedirectResponse(_home_url(request), status_code=303)
     resp.set_cookie("flash", quote(f"{level}|{msg}", safe=""), max_age=30, **_cookie_opts(request))
     return resp
 
@@ -215,7 +226,7 @@ def healthz() -> dict:
 
 @app.get("/lang/{code}")
 def set_lang(request: Request, code: str):
-    resp = RedirectResponse("/", status_code=303)
+    resp = RedirectResponse(_home_url(request), status_code=303)
     if code in SUPPORTED_LANGS:
         resp.set_cookie("lang", code, max_age=365 * 86400, **_cookie_opts(request))
     return resp
@@ -231,7 +242,10 @@ def index(request: Request):
     resp = templates.TemplateResponse(
         request,
         "index.html",
-        {"d": data, "flash": flash_msg, "t": STRINGS[lang], "lang": lang, "langs": SUPPORTED_LANGS},
+        {
+            "d": data, "flash": flash_msg, "t": STRINGS[lang],
+            "lang": lang, "langs": SUPPORTED_LANGS, "base": ingress_prefix(request),
+        },
     )
     if fl:
         resp.delete_cookie("flash")

@@ -283,3 +283,33 @@ def test_mqtt_discovery_and_state():
     assert payload["media_gb"] == 2.0
     assert payload["has_error"] is False
     assert payload["last_sync"].endswith("+00:00")
+
+
+def test_ha_options_json_and_ingress_prefix(tmp_path):
+    from types import SimpleNamespace
+    from app.web import flash, ingress_prefix
+
+    opts = tmp_path / "options.json"
+    opts.write_text(json.dumps({
+        "library_dir": "/media/GooglePhotos",
+        "inbox_dir": "/media/_takeout_inbox",
+        "album_link_mode": "TAG",
+        "poll_interval_minutes": 120,
+        "delete_from_drive": True,
+        "default_lang": "PL",
+    }), "utf-8")
+    s = Settings()
+    assert s.apply_ha_options(opts) is True
+    assert s.config_dir == Path("/data/config")
+    assert s.panel_trust_network is True
+    assert s.library_dir == Path("/media/GooglePhotos")
+    assert s.inbox_dir == Path("/media/_takeout_inbox")
+    assert s.album_link_mode == "tag"
+    assert s.poll_interval_minutes == 120
+    assert s.delete_from_drive is True
+    assert s.default_lang == "pl"
+
+    req = SimpleNamespace(headers={"x-ingress-path": "/api/hassio_ingress/abc123/"}, url=SimpleNamespace(scheme="http"))
+    assert ingress_prefix(req) == "/api/hassio_ingress/abc123"
+    resp = flash(req, "OK")
+    assert resp.headers["location"] == "/api/hassio_ingress/abc123/"

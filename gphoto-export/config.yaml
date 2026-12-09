@@ -1,0 +1,55 @@
+name: gphoto-export
+version: "1.1.0"
+slug: gphoto_export
+description: Automated Google Photos (Takeout) archiver to local storage / NAS with EXIF/XMP metadata and MQTT Discovery
+url: https://github.com/majduk/gphoto-export
+arch:
+  - amd64
+  - aarch64
+image: ghcr.io/majduk/gphoto-export
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8080
+panel_icon: mdi:google-photos
+panel_title: gphoto-export
+map:
+  - media:rw
+  - share:rw
+services:
+  - mqtt:want
+options:
+  library_dir: /media/GooglePhotos
+  albums_dir: /media/GooglePhotos-Albums
+  inbox_dir: /media/_takeout_inbox
+  album_link_mode: tag
+  album_tag_prefix: ""
+  drive_folder_name: Takeout
+  delete_from_drive: false
+  delete_from_inbox: true
+  poll_interval_minutes: 360
+  export_stable_hours: 6
+  write_json_sidecars: false
+  skip_trash: true
+  default_lang: en
+schema:
+  library_dir: str
+  albums_dir: str?
+  inbox_dir: str?
+  album_link_mode: list(hardlink|symlink|copy|tag|none)
+  album_tag_prefix: str?
+  drive_folder_name: str?
+  delete_from_drive: bool
+  delete_from_inbox: bool
+  poll_interval_minutes: int(15,10080)
+  export_stable_hours: int(1,72)
+  write_json_sidecars: bool
+  skip_trash: bool
+  default_lang: list(en|pl)
+  timezone: str?
+  mqtt_host: str?
+  mqtt_port: port?
+  mqtt_username: str?
+  mqtt_password: password?
+  mqtt_prefix: str?

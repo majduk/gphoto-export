@@ -21,8 +21,9 @@ Self-hosted appliance that automatically archives **Google Photos** (originals +
 
 ## Installation
 
-> **Deploying on Kubernetes / k3s** (e.g. Raspberry Pi cluster + Synology NAS):
-> see [docs/DEPLOY-K3S.md](docs/DEPLOY-K3S.md). Below is the Docker Compose setup.
+- **Home Assistant OS (Add-on):** in Home Assistant go to *Settings → Add-ons → Add-on Store → (⋮) Repositories* and add `https://github.com/majduk/gphoto-export`, then install **gphoto-export** (includes Ingress sidebar panel & automatic Mosquitto MQTT discovery).
+- **Kubernetes / k3s** (e.g. Raspberry Pi cluster + Synology NAS): see [docs/DEPLOY-K3S.md](docs/DEPLOY-K3S.md).
+- **Docker Compose:** follow the steps below.
 
 ### 1. Google Cloud project (one-time, ~5 min)
 
