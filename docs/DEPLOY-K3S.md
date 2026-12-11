@@ -71,8 +71,12 @@ If your Google Drive quota is too small for the initial full Takeout export:
 
 ## 5. Home Assistant integration
 
-- **MQTT Discovery** is pre-configured in `configmap.yaml` (`MQTT_HOST: mosquitto.default.svc.cluster.local`). The `gphoto-export` device and all its sensors/buttons appear automatically under *Settings → Devices & Services → MQTT*.
-- **Sidebar panel:** in Home Assistant go to *Settings → Dashboards → Add Dashboard → Webpage*, set URL to `https://gphoto.<tailnet>.ts.net`, icon `mdi:google-photos`, and enable *Show in sidebar*.
+- **MQTT Discovery** is pre-configured in `configmap.yaml` (`MQTT_HOST: mosquitto.default.svc.cluster.local`). The `gphoto-export` device and all its 13 sensors/buttons appear automatically under *Settings → Devices & Services → MQTT*.
+- **Sidebar panel (Webpage Dashboard):**
+  1. In Home Assistant go to *Settings → Dashboards → Add Dashboard → Webpage*.
+  2. Set **URL** to `http://192.168.2.10:8085` (when accessing HA over LAN via `gphoto-export-lan` LoadBalancer) or `https://gphoto.<tailnet>.ts.net` (when accessing HA over Tailscale HTTPS).
+  3. Set icon to `mdi:google-photos` and enable **Show in sidebar**.
+  4. Both origins are allowed in `PANEL_FRAME_ANCESTORS` in `configmap.yaml`, with `PANEL_TRUST_NETWORK: "true"` (no Basic Auth prompt inside the iframe).
 
 ## 6. Operations
 
