@@ -25,8 +25,8 @@ data:
   DELETE_FROM_DRIVE: "false"
   POLL_INTERVAL_MINUTES: "360"
   EXPORT_STABLE_HOURS: "6"
-  # Desktop-app OAuth client: after consent copy the localhost URL and paste it in the panel.
-  OAUTH_REDIRECT_URI: http://localhost:8080/oauth/callback
+  # Web-application OAuth client: Google redirects directly to the panel's /oauth/callback.
+  OAUTH_REDIRECT_URI: https://gphoto.ajduk.pl/oauth/callback
   PANEL_USER: admin
   # Panel is protected upstream by Traefik ForwardAuth SSO (oauth2-proxy + Keycloak).
   PANEL_TRUST_NETWORK: "true"
