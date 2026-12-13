@@ -38,7 +38,7 @@ spec:
     storage: 500Gi
   accessModes: [ReadWriteMany]
   persistentVolumeReclaimPolicy: Retain
-  storageClassName: ""
+  storageClassName: smb
   mountOptions:
     - vers=2.1        # DS214j/DSM default max protocol is SMB2 (vers=3.0 -> "Dialect not supported")
     - uid=1026        # must match runAsUser in deployment.yaml
@@ -65,7 +65,7 @@ metadata:
   namespace: gphoto-export
 spec:
   accessModes: [ReadWriteMany]
-  storageClassName: ""
+  storageClassName: smb
   volumeName: gphoto-photo-smb
   resources:
     requests:
