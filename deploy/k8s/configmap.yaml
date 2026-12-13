@@ -28,10 +28,10 @@ data:
   # Desktop-app OAuth client: after consent copy the localhost URL and paste it in the panel.
   OAUTH_REDIRECT_URI: http://localhost:8080/oauth/callback
   PANEL_USER: admin
-  # Panel is exposed exclusively on the private tailnet -> no Basic Auth needed inside HA iframe.
+  # Panel is protected upstream by Traefik ForwardAuth SSO (oauth2-proxy + Keycloak).
   PANEL_TRUST_NETWORK: "true"
-  PANEL_FRAME_ANCESTORS: "https://ha-dom.tail5d9b20.ts.net http://192.168.2.10 http://192.168.2.11 http://192.168.2.12 http://192.168.2.13"
-  PANEL_URL: https://gphoto.tail5d9b20.ts.net
+  PANEL_FRAME_ANCESTORS: "https://ha-dom.ajduk.pl https://ha-dom.tail5d9b20.ts.net"
+  PANEL_URL: https://gphoto.ajduk.pl
   DEFAULT_LANG: en
   # Home Assistant MQTT Discovery via cluster Mosquitto
   MQTT_HOST: mosquitto.default.svc.cluster.local

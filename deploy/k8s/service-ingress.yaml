@@ -12,31 +12,21 @@ spec:
       port: 80
       targetPort: http
 ---
-# LAN access (mirrors zigbee2mqtt on :8080): http://192.168.2.10:8085
-apiVersion: v1
-kind: Service
-metadata:
-  name: gphoto-export-lan
-  namespace: gphoto-export
-spec:
-  type: LoadBalancer
-  selector:
-    app: gphoto-export
-  ports:
-    - name: http
-      port: 8085
-      targetPort: http
----
-# Panel available only inside the tailnet: https://gphoto.<tailnet>.ts.net
+# HTTPS access via Traefik protected by cluster ForwardAuth SSO (Keycloak + oauth2-proxy)
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: gphoto-export
+  name: gphoto-export-lan
   namespace: gphoto-export
+  labels:
+    app.kubernetes.io/name: gphoto-export
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-sso-homelab-admins@kubernetescrd
 spec:
-  ingressClassName: tailscale
+  ingressClassName: traefik
   rules:
-    - http:
+    - host: gphoto.ajduk.pl
+      http:
         paths:
           - path: /
             pathType: Prefix
@@ -47,4 +37,4 @@ spec:
                   number: 80
   tls:
     - hosts:
-        - gphoto
+        - gphoto.ajduk.pl

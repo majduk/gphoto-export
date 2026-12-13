@@ -18,7 +18,7 @@ flowchart LR
 | Photo library | `photo` share over **SMB** (`csi-driver-smb`), folder `GooglePhotos/YYYY/MM` |
 | Local inbox | `/photos/_takeout_inbox` (for manually downloaded email Takeout ZIPs) |
 | Google albums | XMP/IPTC keywords → Synology Photos tags (`ALBUM_LINK_MODE=tag`) |
-| Web panel | Tailscale Ingress → `https://gphoto.<tailnet>.ts.net` |
+| Web panel | Traefik HTTPS Ingress (`https://gphoto.ajduk.pl`) + ForwardAuth SSO (`oauth2-proxy` + Keycloak) |
 | Scheduling | Preferred on `rpi2` (8 GB RAM) |
 
 ## Why SMB instead of NFS
@@ -74,9 +74,9 @@ If your Google Drive quota is too small for the initial full Takeout export:
 - **MQTT Discovery** is pre-configured in `configmap.yaml` (`MQTT_HOST: mosquitto.default.svc.cluster.local`). The `gphoto-export` device and all its 13 sensors/buttons appear automatically under *Settings → Devices & Services → MQTT*.
 - **Sidebar panel (Webpage Dashboard):**
   1. In Home Assistant go to *Settings → Dashboards → Add Dashboard → Webpage*.
-  2. Set **URL** to `http://192.168.2.10:8085` (when accessing HA over LAN via `gphoto-export-lan` LoadBalancer) or `https://gphoto.<tailnet>.ts.net` (when accessing HA over Tailscale HTTPS).
+  2. Set **URL** to `https://gphoto.ajduk.pl`.
   3. Set icon to `mdi:google-photos` and enable **Show in sidebar**.
-  4. Both origins are allowed in `PANEL_FRAME_ANCESTORS` in `configmap.yaml`, with `PANEL_TRUST_NETWORK: "true"` (no Basic Auth prompt inside the iframe).
+  4. `PANEL_FRAME_ANCESTORS` in `configmap.yaml` allows embedding from `https://ha-dom.ajduk.pl` and `https://ha-dom.tail5d9b20.ts.net`, with `PANEL_TRUST_NETWORK: "true"` (authentication is handled upstream by Traefik ForwardAuth SSO).
 
 ## 6. Operations
 
